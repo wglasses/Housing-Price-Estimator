@@ -9,8 +9,10 @@ if __name__ == "__main__":
     torch.manual_seed(0)
     np.random.seed(0)
 
-    # Data set is numbers 1 to 49. DLinear should predict the next value to be 50
-    values = np.arange(1, 49, dtype=np.float32)
+    print("Project environment validation test")
+
+    # Data set is numbers 1 to 999. DLinear should predict the next value to be 1000
+    values = np.arange(1, 1000, dtype=np.float32)
     series = TimeSeries.from_values(values)
 
     model = DLinearModel(
@@ -28,5 +30,5 @@ if __name__ == "__main__":
 
     pred = float(forecast.values().squeeze())
     
-    print("Predicted next:", pred)
-    print("Expected next: 50.0")
+    print("Expected next value: 1000.0")
+    print("Predicted next value: ", pred)
