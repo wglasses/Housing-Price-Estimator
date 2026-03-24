@@ -8,22 +8,22 @@ import pandas as pd
 
 REGION_TYPE = "city"  # options: national, state, county, city, zip_code, neighborhood
 PROPERTY_TYPE = "Single Family Residential"
-SEASONALLY_ADJUSTED = None   # use None, "true", or "false"
+SEASONALLY_ADJUSTED = None
 START_DATE = None            # example: "2020-01-01"
 END_DATE = None              # example: "2026-03-01"
 CHUNKSIZE = 100_000
-OUTPUT_FILE = "redfin_filtered.csv"
+OUTPUT_FILE = "redfin_monthly_data.csv"
 
-# For city pulls, use (city, state_code) pairs
+# Cities to pull data for
+# Example: CITY_TARGETS = [ ("New York", "NY") ]
 CITY_TARGETS = [
     ("New York", "NY"),
     ("Atlanta", "GA"),
     ("Mobile", "AL")
 ]
 
-# For other region types, use REGION_TARGETS instead
-# Example:
-# REGION_TARGETS = ["Alabama", "Texas"]
+# States to pull data for
+# Example: REGION_TARGETS = ["Alabama", "Texas"]
 REGION_TARGETS = []
 
 REGION_URLS = {
@@ -35,12 +35,11 @@ REGION_URLS = {
     "neighborhood": "https://redfin-public-data.s3.us-west-2.amazonaws.com/redfin_market_tracker/neighborhood_market_tracker.tsv000.gz",
 }
 
-
 def normalize_text(value: object) -> str:
     if pd.isna(value):
         return ""
+    
     return str(value).strip().casefold()
-
 
 def filter_chunk(
     chunk: pd.DataFrame,
@@ -72,10 +71,13 @@ def filter_chunk(
 
         def matches_adjusted(v: object) -> bool:
             val = normalize_text(v)
+
             if wanted in true_vals:
                 return val in true_vals
+            
             if wanted in false_vals:
                 return val in false_vals
+            
             return False
 
         chunk = chunk[chunk["is_seasonally_adjusted"].map(matches_adjusted)]
@@ -120,8 +122,7 @@ def filter_chunk(
 
     return chunk
 
-
-def main() -> None:
+if __name__ == "__main__":
     region_type = REGION_TYPE.strip().lower()
 
     if region_type not in REGION_URLS:
@@ -167,24 +168,19 @@ def main() -> None:
 
     if not matches:
         print("No rows matched your filters.")
-        return
+    else:
+        out = pd.concat(matches, ignore_index=True)
 
-    out = pd.concat(matches, ignore_index=True)
+        sort_cols = [c for c in ["state_code", "city", "region", "period_begin"] if c in out.columns]
+        if sort_cols:
+            out = out.sort_values(sort_cols, kind="stable")
 
-    sort_cols = [c for c in ["state_code", "city", "region", "period_begin"] if c in out.columns]
-    if sort_cols:
-        out = out.sort_values(sort_cols, kind="stable")
+        output_path = Path(OUTPUT_FILE)
+        out.to_csv(output_path, index=False)
 
-    output_path = Path(OUTPUT_FILE)
-    out.to_csv(output_path, index=False)
-
-    print("Done.")
-    print(f"Region type: {region_type}")
-    print(f"Source URL:  {url}")
-    print(f"Rows scanned: {rows_seen:,}")
-    print(f"Rows kept:   {rows_kept:,}")
-    print(f"Saved to:    {output_path.resolve()}")
-
-
-if __name__ == "__main__":
-    main()
+        print("Done.")
+        print(f"Region type: {region_type}")
+        print(f"Source URL:  {url}")
+        print(f"Rows scanned: {rows_seen:,}")
+        print(f"Rows kept:   {rows_kept:,}")
+        print(f"Saved to:    {output_path.resolve()}")
