@@ -10,4 +10,4 @@ In a command prompt opened in the main project directory run `docker build --no-
 
 Once complete run `docker run --rm housing-pricing-estimator`
 
-**Takes about 15 minutes to create the docker build and about 30gbs of storage**
+**Takes ~10 minutes to create the docker build and about 10gbs of storage**
