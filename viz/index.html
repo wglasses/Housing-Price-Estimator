@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Median sale price by state — Redfin</title>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" />
+  <style>
+    :root {
+      --bg: #0f1419;
+      --panel: #1a2332;
+      --text: #e8eef4;
+      --muted: #8b9cb3;
+      --accent: #5b9fd4;
+      --border: #2d3a4d;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 1.5rem 1rem 2.5rem;
+    }
+
+    header {
+      text-align: center;
+      max-width: 56rem;
+      margin-bottom: 1rem;
+    }
+
+    h1 {
+      font-size: 1.35rem;
+      font-weight: 600;
+      margin: 0 0 0.35rem;
+      letter-spacing: -0.02em;
+    }
+
+    .subtitle {
+      color: var(--muted);
+      font-size: 0.9rem;
+      line-height: 1.45;
+      margin: 0;
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1rem 1.25rem 1.5rem;
+      width: 100%;
+      max-width: min(1100px, 100%);
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
+    }
+
+    #map-wrap {
+      width: 100%;
+      position: relative;
+    }
+
+    #map-wrap svg {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+
+    .state {
+      stroke: var(--border);
+      stroke-width: 0.6;
+      cursor: pointer;
+      transition: stroke 0.15s ease, filter 0.15s ease;
+    }
+
+    .state:hover {
+      stroke: var(--text);
+      stroke-width: 1.2;
+      filter: brightness(1.12);
+    }
+
+    .state.no-data {
+      fill: #2a3340;
+      cursor: default;
+    }
+
+    .state.no-data:hover {
+      stroke: var(--border);
+      stroke-width: 0.6;
+      filter: none;
+    }
+
+    .controls {
+      margin-top: 1.25rem;
+      padding-top: 1rem;
+      border-top: 1px solid var(--border);
+    }
+
+    .controls label {
+      display: block;
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-bottom: 0.5rem;
+    }
+
+    .period-readout {
+      font-size: 1rem;
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+      margin-bottom: 0.65rem;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent);
+      height: 6px;
+    }
+
+    .legend {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+      margin-top: 1rem;
+      font-size: 0.75rem;
+      color: var(--muted);
+    }
+
+    .legend-gradient {
+      flex: 1;
+      min-width: 120px;
+      height: 10px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+    }
+
+    .legend-extent {
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    #tooltip {
+      pointer-events: none;
+      position: fixed;
+      z-index: 20;
+      background: rgba(15, 20, 25, 0.95);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.5rem 0.75rem;
+      font-size: 0.8rem;
+      color: var(--text);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+      opacity: 0;
+      transition: opacity 0.12s ease;
+      max-width: 220px;
+    }
+
+    #tooltip.visible {
+      opacity: 1;
+    }
+
+    #tooltip .tt-title {
+      font-weight: 600;
+      margin-bottom: 0.2rem;
+    }
+
+    #tooltip .tt-muted {
+      color: var(--muted);
+      font-size: 0.72rem;
+    }
+
+    .error-banner {
+      background: #3d2424;
+      border: 1px solid #6b3a3a;
+      color: #f0c4c4;
+      padding: 0.75rem 1rem;
+      border-radius: 8px;
+      margin-bottom: 1rem;
+      max-width: 56rem;
+      display: none;
+    }
+
+    .error-banner.visible {
+      display: block;
+    }
+  </style>
+</head>
+<body>
+  <div id="error-banner" class="error-banner" role="alert"></div>
+  <header>
+    <h1>Median sale price by state</h1>
+    <p class="subtitle">
+      Redfin state-level single-family data (<code>redfin_single_family_homes_state.csv</code>).
+      Scrub the slider to change month. Puerto Rico is not in this file; D.C. is labeled “Columbia” in the Redfin export.
+    </p>
+  </header>
+  <div class="card">
+    <div id="map-wrap"></div>
+    <div class="controls">
+      <label for="period-slider">Month</label>
+      <div class="period-readout" id="period-readout" aria-live="polite">—</div>
+      <input type="range" id="period-slider" min="0" max="0" value="0" />
+      <div class="legend" id="legend">
+        <span class="legend-extent" id="legend-low">$0</span>
+        <div class="legend-gradient" id="legend-bar"></div>
+        <span class="legend-extent" id="legend-high">$0</span>
+      </div>
+    </div>
+  </div>
+  <div id="tooltip" role="tooltip"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+  <script src="https://cdn.jsdelivr.net/npm/topojson-client@3"></script>
+  <script src="app.js"></script>
+</body>
+</html>
