@@ -1,3 +1,5 @@
 darts[torch]==0.42.1
 numpy>=2.2.0
 statsforecast
+scikit-learn
+pandas
