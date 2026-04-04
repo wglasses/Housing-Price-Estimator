@@ -11,6 +11,7 @@ Then run the workflow you want:
 - Compute city summary and trend statistics: `python src/top_cities_analyzer.py` (writes `src/top_1000_cities_prices.csv`)
 - Predict home price tier (higher/lower) using Random Forest: `python src/random_forest_classifier.py` (writes `src/random_forest_classifier.pkl`)
 - Predict median sale price using XGBoost regressor: `python src/xgboost_regressor.py` (writes `src/xgboost_regressor.pkl`)
+- Predict median sale price using Linear Regression: `python src/linear_regression_regressor.py` (writes `src/linear_regression_regressor.pkl`)
 
 # To run with Docker
 
