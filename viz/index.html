@@ -3,220 +3,155 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Median sale price by state — Redfin</title>
+  <title>D3 U.S. Map with County and City Drilldown</title>
   <link rel="preconnect" href="https://cdn.jsdelivr.net" />
-  <style>
-    :root {
-      --bg: #0f1419;
-      --panel: #1a2332;
-      --text: #e8eef4;
-      --muted: #8b9cb3;
-      --accent: #5b9fd4;
-      --border: #2d3a4d;
-    }
-
-    * {
-      box-sizing: border-box;
-    }
-
-    body {
-      margin: 0;
-      font-family: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      min-height: 100vh;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      padding: 1.5rem 1rem 2.5rem;
-    }
-
-    header {
-      text-align: center;
-      max-width: 56rem;
-      margin-bottom: 1rem;
-    }
-
-    h1 {
-      font-size: 1.35rem;
-      font-weight: 600;
-      margin: 0 0 0.35rem;
-      letter-spacing: -0.02em;
-    }
-
-    .subtitle {
-      color: var(--muted);
-      font-size: 0.9rem;
-      line-height: 1.45;
-      margin: 0;
-    }
-
-    .card {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 1rem 1.25rem 1.5rem;
-      width: 100%;
-      max-width: min(1100px, 100%);
-      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
-    }
-
-    #map-wrap {
-      width: 100%;
-      position: relative;
-    }
-
-    #map-wrap svg {
-      display: block;
-      width: 100%;
-      height: auto;
-    }
-
-    .state {
-      stroke: var(--border);
-      stroke-width: 0.6;
-      cursor: pointer;
-      transition: stroke 0.15s ease, filter 0.15s ease;
-    }
-
-    .state:hover {
-      stroke: var(--text);
-      stroke-width: 1.2;
-      filter: brightness(1.12);
-    }
-
-    .state.no-data {
-      fill: #2a3340;
-      cursor: default;
-    }
-
-    .state.no-data:hover {
-      stroke: var(--border);
-      stroke-width: 0.6;
-      filter: none;
-    }
-
-    .controls {
-      margin-top: 1.25rem;
-      padding-top: 1rem;
-      border-top: 1px solid var(--border);
-    }
-
-    .controls label {
-      display: block;
-      font-size: 0.8rem;
-      color: var(--muted);
-      margin-bottom: 0.5rem;
-    }
-
-    .period-readout {
-      font-size: 1rem;
-      color: var(--text);
-      font-variant-numeric: tabular-nums;
-      margin-bottom: 0.65rem;
-    }
-
-    input[type="range"] {
-      width: 100%;
-      accent-color: var(--accent);
-      height: 6px;
-    }
-
-    .legend {
-      display: flex;
-      align-items: center;
-      gap: 0.75rem;
-      flex-wrap: wrap;
-      margin-top: 1rem;
-      font-size: 0.75rem;
-      color: var(--muted);
-    }
-
-    .legend-gradient {
-      flex: 1;
-      min-width: 120px;
-      height: 10px;
-      border-radius: 4px;
-      border: 1px solid var(--border);
-    }
-
-    .legend-extent {
-      font-variant-numeric: tabular-nums;
-      white-space: nowrap;
-    }
-
-    #tooltip {
-      pointer-events: none;
-      position: fixed;
-      z-index: 20;
-      background: rgba(15, 20, 25, 0.95);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 0.5rem 0.75rem;
-      font-size: 0.8rem;
-      color: var(--text);
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
-      opacity: 0;
-      transition: opacity 0.12s ease;
-      max-width: 220px;
-    }
-
-    #tooltip.visible {
-      opacity: 1;
-    }
-
-    #tooltip .tt-title {
-      font-weight: 600;
-      margin-bottom: 0.2rem;
-    }
-
-    #tooltip .tt-muted {
-      color: var(--muted);
-      font-size: 0.72rem;
-    }
-
-    .error-banner {
-      background: #3d2424;
-      border: 1px solid #6b3a3a;
-      color: #f0c4c4;
-      padding: 0.75rem 1rem;
-      border-radius: 8px;
-      margin-bottom: 1rem;
-      max-width: 56rem;
-      display: none;
-    }
-
-    .error-banner.visible {
-      display: block;
-    }
-  </style>
+  <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <div id="error-banner" class="error-banner" role="alert"></div>
-  <header>
-    <h1>Median sale price by state</h1>
-    <p class="subtitle">
-      Redfin state-level single-family data (<code>redfin_single_family_homes_state.csv</code>).
-      Scrub the slider to change month. Puerto Rico is not in this file; D.C. is labeled “Columbia” in the Redfin export.
+
+  <div class="page">
+    <h1>D3 U.S. Map with County and City Drilldown</h1>
+    <p class="sub">
+      Map colors show <strong>median sale price year-over-year change</strong> for historical months. If a prediction CSV is present,
+      the timeline extends into future forecast months and those views show <strong>predicted median sale price</strong> only.
     </p>
-  </header>
-  <div class="card">
-    <div id="map-wrap"></div>
-    <div class="controls">
-      <label for="period-slider">Month</label>
-      <div class="period-readout" id="period-readout" aria-live="polite">—</div>
-      <input type="range" id="period-slider" min="0" max="0" value="0" />
-      <div class="legend" id="legend">
-        <span class="legend-extent" id="legend-low">$0</span>
-        <div class="legend-gradient" id="legend-bar"></div>
-        <span class="legend-extent" id="legend-high">$0</span>
-      </div>
+
+    <div class="layout">
+      <aside class="rail rail-left" aria-live="polite">
+        <section class="card panel-card city-list-panel">
+          <div class="panel-head compact-head">
+            <h2>Cities with data</h2>
+            <div id="cityListMeta" class="small"></div>
+          </div>
+
+          <div class="info city-list-wrap">
+            <div id="cityList" class="city-list"></div>
+            <div id="cityEmpty" class="small">No state selected yet.</div>
+          </div>
+        </section>
+
+        <section class="card panel-card city-prediction-panel">
+          <div class="panel-head compact-head">
+            <h2>City prediction</h2>
+          </div>
+
+          <div class="info city-prediction-wrap">
+            <div id="cityPredictionEmpty" class="small">Select a city to generate a next-month prediction.</div>
+
+            <div id="cityPredictionSelected" hidden>
+              <div id="cityPredictionStatus" class="prediction-status">No prediction saved yet.</div>
+
+              <div id="cityPredictionResult" class="detail-table prediction-detail-table" hidden>
+                <div class="detail-row">
+                  <div class="detail-row-label">Target month</div>
+                  <div id="cityPredictionTargetMonth" class="detail-row-value">—</div>
+                </div>
+                <div class="detail-row">
+                  <div class="detail-row-label">Predicted median sale price</div>
+                  <div id="cityPredictionValue" class="detail-row-value">—</div>
+                </div>
+                <div class="detail-row">
+                  <div class="detail-row-label">Predicted median sale price YoY</div>
+                  <div id="cityPredictionYoy" class="detail-row-value">—</div>
+                </div>
+                <div class="detail-row">
+                  <div class="detail-row-label">Generated</div>
+                  <div id="cityPredictionGenerated" class="detail-row-value">—</div>
+                </div>
+              </div>
+
+              <div class="prediction-actions">
+                <button id="predictBtn" type="button">Predict next month</button>
+                <button id="cancelPredictionBtn" type="button" hidden>Cancel</button>
+                <button id="removePredictionBtn" type="button" hidden>Remove prediction</button>
+                <button id="regeneratePredictionBtn" type="button" hidden>Regenerate</button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </aside>
+
+      <main class="center-column">
+        <section class="card map-card" aria-labelledby="map-title">
+          <div class="toolbar">
+            <div class="toolbar-copy">
+              <div id="map-title" class="toolbar-title">United States</div>
+              <div id="toolbar-note" class="toolbar-note">State click = county view with city dots. Color = median sale price YoY change.</div>
+            </div>
+          </div>
+
+          <div id="map-wrap">
+            <button id="resetBtn" class="floating-reset" type="button" hidden>Reset view</button>
+            <svg id="map" viewBox="0 0 975 610" aria-label="Map of the United States"></svg>
+            <div id="mapTip" class="map-tip" role="note">
+              <div class="map-tip-copy">Tip: hold <strong>Ctrl</strong> and scroll to zoom further, then drag to pan.</div>
+              <button id="mapTipClose" class="map-tip-close" type="button" aria-label="Dismiss zoom tip">×</button>
+            </div>
+            <div id="status" class="status">Loading map…</div>
+          </div>
+        </section>
+
+        <section class="card controls-card" aria-labelledby="controls-title">
+          <div class="controls-panel-head">
+            <div>
+              <div id="controls-title" class="toolbar-title">Month timeline</div>
+            </div>
+          </div>
+
+          <div class="controls detached-controls">
+            <div class="control-block timeline-block timeline-block-full">
+              <div class="timeline-head">
+                <div id="period-readout" class="period-readout">—</div>
+              </div>
+              <input type="range" id="period-slider" min="0" max="0" value="0" aria-label="Month timeline" />
+              <div class="timeline-bounds" aria-hidden="true">
+                <span id="period-start-label">—</span>
+                <span id="period-end-label">—</span>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <aside class="rail rail-right">
+        <section class="card panel-card detail-panel">
+          <div class="panel-head compact-head">
+            <h2>Selected city</h2>
+          </div>
+
+          <div class="info city-detail-wrap">
+            <div id="cityDetailEmpty" class="small">No city selected yet.</div>
+
+            <div id="cityDetailSelected" class="city-detail-selected" hidden>
+              <div class="city-summary">
+                <div class="value" id="cityName">—</div>
+                <div id="citySummaryMeta" class="small city-summary-meta" hidden></div>
+              </div>
+
+              <div id="cityDetailGrid" class="detail-stack"></div>
+            </div>
+          </div>
+        </section>
+      </aside>
     </div>
   </div>
-  <div id="tooltip" role="tooltip"></div>
 
-  <script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
-  <script src="https://cdn.jsdelivr.net/npm/topojson-client@3"></script>
+  <div class="support-elements" hidden>
+    <div id="panelTitle"></div>
+    <div id="panelSub"></div>
+    <div id="stateName"></div>
+    <div id="countyCount"></div>
+    <div id="countyName"></div>
+    <div id="countyFips"></div>
+    <div id="currentMonth"></div>
+    <div id="errorBox"></div>
+  </div>
+
+  <div id="tooltip" class="tooltip"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
