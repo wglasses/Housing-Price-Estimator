@@ -4,36 +4,15 @@
   const MAP_URL = "https://cdn.jsdelivr.net/npm/us-atlas@3/counties-10m.json";
 
   const DEFAULT_DATA_CANDIDATES = [
-    "./data/redfine_month_data.csv",
-    "./data/redfin_monthly_data.csv",
-    "./data/redfine_monthly_data.csv",
-    "./redfin_monthly_data.csv",
-    "./redfin_monthly_data.tsv",
-    "./redfin_city_state_market_tracker.csv",
-    "./redfin_city_market_tracker.csv",
-    "./redfin_city_state.csv",
-    "../src/redfin_city_state_market_tracker.csv",
-    "../src/redfin_city_market_tracker.csv",
-    "../src/redfin_city_state.csv",
-    "../src/redfin_single_family_homes_city.csv",
+    "./data/redfine_month_data.csv"
   ];
 
   const DEFAULT_PREDICTION_CANDIDATES = [
-    "./data/redfine_monthly_predictions.csv",
-    "./data/redfin_monthly_predictions.csv",
-    "./data/redfin_predictions.csv",
-    "./redfin_monthly_predictions.csv",
-    "./redfin_predictions.csv",
-    "../src/redfin_monthly_predictions.csv",
-    "../src/redfin_predictions.csv",
+    "./data/redfine_monthly_predictions.csv"
   ];
 
   const CITY_REFERENCE_CANDIDATES = [
-    "./data/us-cities-top-1k.csv",
-    "./data/us_cities_top_1k.csv",
-    "./us-cities-top-1k.csv",
-    "./us_cities_top_1k.csv",
-    "https://cdn.jsdelivr.net/gh/plotly/datasets@master/us-cities-top-1k.csv",
+    "./data/us-cities-top-1k.csv"
   ];
 
   const STATE_NAMES = {
