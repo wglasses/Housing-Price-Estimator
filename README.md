@@ -1,21 +1,40 @@
-# To run without using Docker
+# Housing Pricing Estimator
 
-In a command prompt opened in the main project directory:
+This project trains and evaluates housing price prediction models using Redfin city-level data.
+
+## Run without Docker
+
+From the project root:
 
 - Create and activate a venv: `python -m venv .venv` then `.venv\Scripts\activate`
 - Install dependencies: `pip install -r requirements.txt`
 
 Then run the workflow you want:
 
-- Predict next monthly/weekly median sale prices using DLinear: `python src/housing_pricing_estimator.py`
-- Compute city summary and trend statistics: `python src/top_cities_analyzer.py` (writes `src/top_1000_cities_prices.csv`)
-- Predict home price tier (higher/lower) using Random Forest: `python src/random_forest_classifier.py` (writes `src/random_forest_classifier.pkl`)
-- Predict median sale price using XGBoost regressor: `python src/xgboost_regressor.py` (writes `src/xgboost_regressor.pkl`)
+- Predict next monthly/weekly median sale prices using DLinear:
 
-# To run with Docker
+    `python src/housing_pricing_estimator.py`
 
-In a command prompt opened in the main project directory run `docker build --no-cache -t housing-pricing-estimator .`
+- Compute city summary and trend statistics: 
 
-Once complete run `docker run --rm housing-pricing-estimator`
+    `python src/top_cities_analyzer.py` (writes `src/top_1000_cities_prices.csv`)
 
-**Takes ~10 minutes to create the docker build and about 10gbs of storage**
+- Predict home price tier (higher/lower) using Random Forest: 
+
+    `python src/random_forest_classifier.py` (writes `src/random_forest_classifier.pkl`)
+
+- Predict median sale price using XGBoost regressor:
+    
+    `python src/xgboost_regressor.py` (writes `src/xgboost_regressor.pkl`)
+
+## Run with Docker
+
+From the project root:
+
+```bash
+docker build --no-cache -t housing-pricing-estimator .
+docker run --rm housing-pricing-estimator
+```
+
+Building Docker may take around 10 minutes and use significant disk space.
+

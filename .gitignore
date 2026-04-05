@@ -1,3 +1,6 @@
+__pycache__/
+*.pyc
+*.pkl
 .venv/
 AGENTS.md
 src/random_forest_classifier.pkl
