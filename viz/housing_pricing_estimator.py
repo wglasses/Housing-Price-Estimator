@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
-import argparse
-import json
 import logging
 import os
 import warnings
@@ -18,6 +16,7 @@ try:
     from darts import TimeSeries
     from darts.dataprocessing.transformers import Scaler
     from darts.models.forecasting.dlinear import DLinearModel
+
     DARTS_AVAILABLE = True
 except Exception:  # noqa: BLE001
     TimeSeries = None
@@ -42,6 +41,7 @@ INPUT_CANDIDATES = [
     ROOT_DIR / "redfin_monthly_data.csv",
 ]
 
+PREDICTION_OUTPUT_FILENAME = "redfine_monthly_predictions.csv"
 DATA_BEGIN_DATE = "2016-01-01"
 DATA_END_DATE = "2100-01-01"
 INPUT_CHUNK_LENGTH = 12
@@ -50,11 +50,51 @@ BATCH_SIZE = 8
 RANDOM_SEED = 0
 DEFAULT_HORIZON_MONTHS = 1
 DEFAULT_MODEL_NAME = "dlinear"
-MODEL_LABELS = {
-    "dlinear": "DLinear",
-    "linear_regression": "Linear Regression",
-    "random_forest": "Random Forest",
-    "seasonal_naive": "Seasonal Naive",
+
+# To add a new prediction model:
+#   1) Create a new forecast_* function below with the shared signature:
+#        forecast_my_model(*, series_df, values, horizon_months, **kwargs) -> np.ndarray
+#   2) Add one entry here with:
+#        - label: UI/display name
+#        - method: forecast function name to call
+#        - aliases: accepted API/input aliases
+#        - description: optional UI/help text
+#        - method_kwargs: optional kwargs passed into the method
+PREDICTION_MODEL_CONFIGS = {
+    "dlinear": {
+        "label": "DLinear",
+        "method": "forecast_dlinear",
+        "aliases": ["dlinear"],
+        "description": "DLinear time-series model with monthly calendar encoders.",
+        "method_kwargs": {},
+    },
+    "linear_regression": {
+        "label": "Linear Regression",
+        "method": "forecast_linear_regression",
+        "aliases": ["linear_regression", "linear", "linreg"],
+        "description": "Autoregressive linear regression over lagged monthly prices.",
+        "method_kwargs": {},
+    },
+    "random_forest": {
+        "label": "Random Forest",
+        "method": "forecast_random_forest",
+        "aliases": ["random_forest", "randomforest", "rf"],
+        "description": "Autoregressive random forest over lagged monthly prices.",
+        "method_kwargs": {
+            "n_estimators": 300,
+            "min_samples_leaf": 1,
+            "n_jobs": 1,
+        },
+    },
+    "seasonal_naive": {
+        "label": "Seasonal Naive",
+        "method": "forecast_seasonal_naive",
+        "aliases": ["seasonal_naive", "naive"],
+        "description": "Repeats the value from the same month in the prior seasonal cycle.",
+        "method_kwargs": {
+            "season_length": 12,
+        },
+    },
 }
 
 logging.getLogger("lightning.pytorch").setLevel(logging.ERROR)
@@ -66,6 +106,28 @@ warnings.filterwarnings(
     message=r"`isinstance\(treespec, LeafSpec\)` is deprecated.*",
     category=FutureWarning,
 )
+
+torch.manual_seed(RANDOM_SEED)
+np.random.seed(RANDOM_SEED)
+
+
+def clean_text(value: object) -> str:
+    return str(value or "").replace("\ufeff", "").strip()
+
+
+def build_model_aliases() -> dict[str, str]:
+    aliases: dict[str, str] = {}
+    for key, config in PREDICTION_MODEL_CONFIGS.items():
+        normalized_key = key.lower().replace("-", "_").replace(" ", "_")
+        aliases[normalized_key] = key
+        for alias in config.get("aliases", []):
+            normalized_alias = clean_text(alias).lower().replace("-", "_").replace(" ", "_")
+            if normalized_alias:
+                aliases[normalized_alias] = key
+    return aliases
+
+
+MODEL_ALIASES = build_model_aliases()
 
 
 def get_calendar_encoders(freq: str = "monthly") -> dict:
@@ -91,8 +153,27 @@ def get_calendar_encoders(freq: str = "monthly") -> dict:
     raise ValueError(f"Unsupported freq for calendar encoders: {freq}")
 
 
-def clean_text(value: object) -> str:
-    return str(value or "").replace("\ufeff", "").strip()
+def list_model_options(*, include_unavailable: bool = True) -> list[dict[str, object]]:
+    options: list[dict[str, object]] = []
+    for key, config in PREDICTION_MODEL_CONFIGS.items():
+        available = True
+        unavailable_reason = ""
+        if key == "dlinear" and not DARTS_AVAILABLE:
+            available = False
+            unavailable_reason = "darts is not installed"
+        if include_unavailable or available:
+            options.append(
+                {
+                    "key": key,
+                    "label": config["label"],
+                    "description": config.get("description", ""),
+                    "aliases": list(config.get("aliases", [])),
+                    "method": clean_text(config.get("method")),
+                    "available": available,
+                    "unavailable_reason": unavailable_reason,
+                }
+            )
+    return options
 
 
 def normalize_columns(df: pd.DataFrame) -> pd.DataFrame:
@@ -114,17 +195,57 @@ def normalize_state_code(raw_code: object, raw_name: object = "") -> str:
         return code
 
     state_names = {
-        "alabama": "AL", "alaska": "AK", "arizona": "AZ", "arkansas": "AR", "california": "CA",
-        "colorado": "CO", "connecticut": "CT", "delaware": "DE", "district of columbia": "DC",
-        "florida": "FL", "georgia": "GA", "hawaii": "HI", "idaho": "ID", "illinois": "IL",
-        "indiana": "IN", "iowa": "IA", "kansas": "KS", "kentucky": "KY", "louisiana": "LA",
-        "maine": "ME", "maryland": "MD", "massachusetts": "MA", "michigan": "MI", "minnesota": "MN",
-        "mississippi": "MS", "missouri": "MO", "montana": "MT", "nebraska": "NE", "nevada": "NV",
-        "new hampshire": "NH", "new jersey": "NJ", "new mexico": "NM", "new york": "NY",
-        "north carolina": "NC", "north dakota": "ND", "ohio": "OH", "oklahoma": "OK", "oregon": "OR",
-        "pennsylvania": "PA", "rhode island": "RI", "south carolina": "SC", "south dakota": "SD",
-        "tennessee": "TN", "texas": "TX", "utah": "UT", "vermont": "VT", "virginia": "VA",
-        "washington": "WA", "west virginia": "WV", "wisconsin": "WI", "wyoming": "WY",
+        "alabama": "AL",
+        "alaska": "AK",
+        "arizona": "AZ",
+        "arkansas": "AR",
+        "california": "CA",
+        "colorado": "CO",
+        "connecticut": "CT",
+        "delaware": "DE",
+        "district of columbia": "DC",
+        "florida": "FL",
+        "georgia": "GA",
+        "hawaii": "HI",
+        "idaho": "ID",
+        "illinois": "IL",
+        "indiana": "IN",
+        "iowa": "IA",
+        "kansas": "KS",
+        "kentucky": "KY",
+        "louisiana": "LA",
+        "maine": "ME",
+        "maryland": "MD",
+        "massachusetts": "MA",
+        "michigan": "MI",
+        "minnesota": "MN",
+        "mississippi": "MS",
+        "missouri": "MO",
+        "montana": "MT",
+        "nebraska": "NE",
+        "nevada": "NV",
+        "new hampshire": "NH",
+        "new jersey": "NJ",
+        "new mexico": "NM",
+        "new york": "NY",
+        "north carolina": "NC",
+        "north dakota": "ND",
+        "ohio": "OH",
+        "oklahoma": "OK",
+        "oregon": "OR",
+        "pennsylvania": "PA",
+        "rhode island": "RI",
+        "south carolina": "SC",
+        "south dakota": "SD",
+        "tennessee": "TN",
+        "texas": "TX",
+        "utah": "UT",
+        "vermont": "VT",
+        "virginia": "VA",
+        "washington": "WA",
+        "west virginia": "WV",
+        "wisconsin": "WI",
+        "wyoming": "WY",
         "puerto rico": "PR",
     }
     return state_names.get(clean_text(raw_name).lower(), "")
@@ -157,7 +278,7 @@ def extract_property_type(row: pd.Series) -> str:
 
 def resolve_default_output_path() -> Path:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    return DATA_DIR / "redfine_monthly_predictions.csv"
+    return DATA_DIR / PREDICTION_OUTPUT_FILENAME
 
 
 def resolve_input_path(explicit_path: str | None) -> Path:
@@ -225,7 +346,6 @@ def split_into_city_groups(df: pd.DataFrame) -> Iterable[tuple[tuple[str, str, s
     return df.groupby(["city_name", "state_code_norm", "property_type_norm"], dropna=False)
 
 
-
 def make_regular_series(city_df: pd.DataFrame, freq: str = "monthly") -> pd.DataFrame:
     series_df = city_df[["period_begin", "median_sale_price"]].copy()
     series_df = (
@@ -260,30 +380,18 @@ def make_regular_series(city_df: pd.DataFrame, freq: str = "monthly") -> pd.Data
     return series_df.reset_index()
 
 
-
 def normalize_model_name(model_name: str | None) -> str:
     key = clean_text(model_name or DEFAULT_MODEL_NAME).lower().replace("-", "_").replace(" ", "_")
-    aliases = {
-        "dlinear": "dlinear",
-        "linear_regression": "linear_regression",
-        "linear": "linear_regression",
-        "linreg": "linear_regression",
-        "random_forest": "random_forest",
-        "rf": "random_forest",
-        "seasonal_naive": "seasonal_naive",
-        "naive": "seasonal_naive",
-    }
-    normalized = aliases.get(key)
+    normalized = MODEL_ALIASES.get(key)
     if not normalized:
-        allowed = ", ".join(sorted(MODEL_LABELS))
+        allowed = ", ".join(sorted(PREDICTION_MODEL_CONFIGS))
         raise ValueError(f"Unsupported model_name {model_name!r}. Allowed values: {allowed}")
     return normalized
 
 
-
 def model_label(model_name: str) -> str:
-    return MODEL_LABELS.get(model_name, model_name)
-
+    normalized = normalize_model_name(model_name)
+    return str(PREDICTION_MODEL_CONFIGS[normalized]["label"])
 
 
 def model_metadata_base(city_df: pd.DataFrame) -> tuple[str, str, str, pd.DataFrame, np.ndarray]:
@@ -300,8 +408,10 @@ def model_metadata_base(city_df: pd.DataFrame) -> tuple[str, str, str, pd.DataFr
     return city_name, state_code, property_type, series_df, values
 
 
-
-def build_lagged_training_matrix(values: np.ndarray, lag_length: int = INPUT_CHUNK_LENGTH) -> tuple[np.ndarray, np.ndarray, int]:
+def build_lagged_training_matrix(
+    values: np.ndarray,
+    lag_length: int = INPUT_CHUNK_LENGTH,
+) -> tuple[np.ndarray, np.ndarray, int]:
     lag_length = min(int(lag_length), max(1, len(values) - 1))
     rows: list[np.ndarray] = []
     targets: list[float] = []
@@ -311,7 +421,6 @@ def build_lagged_training_matrix(values: np.ndarray, lag_length: int = INPUT_CHU
     if not rows:
         raise ValueError("Not enough observations to create a lagged training matrix.")
     return np.vstack(rows), np.asarray(targets, dtype=float), lag_length
-
 
 
 def iterative_forecast_from_regressor(regressor, values: np.ndarray, horizon_months: int) -> np.ndarray:
@@ -327,8 +436,7 @@ def iterative_forecast_from_regressor(regressor, values: np.ndarray, horizon_mon
     return np.asarray(forecasts, dtype=float)
 
 
-
-def forecast_dlinear(series_df: pd.DataFrame, values: np.ndarray, horizon_months: int) -> np.ndarray:
+def forecast_dlinear(*, series_df: pd.DataFrame, values: np.ndarray, horizon_months: int, **_: object) -> np.ndarray:
     if not DARTS_AVAILABLE:
         raise RuntimeError("DLinear forecasting requires the darts package to be installed.")
 
@@ -373,37 +481,70 @@ def forecast_dlinear(series_df: pd.DataFrame, values: np.ndarray, horizon_months
     return forecast.values().reshape(-1).astype(float)
 
 
-
-def forecast_linear_regression(values: np.ndarray, horizon_months: int) -> np.ndarray:
+def forecast_linear_regression(
+    *,
+    series_df: pd.DataFrame,
+    values: np.ndarray,
+    horizon_months: int,
+    **_: object,
+) -> np.ndarray:
+    del series_df
     regressor = LinearRegression()
     return iterative_forecast_from_regressor(regressor, values, horizon_months)
 
 
-
-def forecast_random_forest(values: np.ndarray, horizon_months: int) -> np.ndarray:
+def forecast_random_forest(
+    *,
+    series_df: pd.DataFrame,
+    values: np.ndarray,
+    horizon_months: int,
+    n_estimators: int = 300,
+    min_samples_leaf: int = 1,
+    n_jobs: int = 1,
+    **_: object,
+) -> np.ndarray:
+    del series_df
     regressor = RandomForestRegressor(
-        n_estimators=300,
+        n_estimators=n_estimators,
         random_state=RANDOM_SEED,
-        min_samples_leaf=1,
-        n_jobs=1,
+        min_samples_leaf=min_samples_leaf,
+        n_jobs=n_jobs,
     )
     return iterative_forecast_from_regressor(regressor, values, horizon_months)
 
 
-
-def forecast_seasonal_naive(values: np.ndarray, horizon_months: int, season_length: int = 12) -> np.ndarray:
+def forecast_seasonal_naive(
+    *,
+    series_df: pd.DataFrame,
+    values: np.ndarray,
+    horizon_months: int,
+    season_length: int = 12,
+    **_: object,
+) -> np.ndarray:
+    del series_df
     history = values.astype(float).tolist()
     forecasts: list[float] = []
     season_length = max(1, min(season_length, len(history)))
-    for step in range(horizon_months):
-        if len(history) >= season_length:
-            next_value = float(history[-season_length])
-        else:
-            next_value = float(history[-1])
+    for _ in range(horizon_months):
+        next_value = float(history[-season_length]) if len(history) >= season_length else float(history[-1])
         forecasts.append(next_value)
         history.append(next_value)
     return np.asarray(forecasts, dtype=float)
 
+
+def run_model_forecast(series_df: pd.DataFrame, values: np.ndarray, horizon_months: int, model_name: str) -> np.ndarray:
+    normalized = normalize_model_name(model_name)
+    config = PREDICTION_MODEL_CONFIGS[normalized]
+    method_name = clean_text(config.get("method"))
+    runner = globals().get(method_name)
+    if not callable(runner):
+        raise ValueError(f"Configured method {method_name!r} for model {normalized!r} was not found.")
+    return runner(
+        series_df=series_df,
+        values=values,
+        horizon_months=horizon_months,
+        **dict(config.get("method_kwargs", {})),
+    )
 
 
 def build_prediction_frame(
@@ -414,6 +555,7 @@ def build_prediction_frame(
     forecast_values: np.ndarray,
     model_name: str,
 ) -> tuple[pd.DataFrame, dict[str, object]]:
+    normalized_model_name = normalize_model_name(model_name)
     source_last_period = pd.Timestamp(series_df["period_begin"].max()).strftime("%Y-%m-%d")
     start_date = pd.Timestamp(source_last_period) + pd.offsets.MonthBegin(1)
     forecast_times = pd.date_range(start=start_date, periods=len(forecast_values), freq="MS")
@@ -426,7 +568,7 @@ def build_prediction_frame(
             "property_type": property_type,
             "prediction_date": forecast_times.strftime("%Y-%m-%d"),
             "predicted_median_sale_price": np.round(forecast_values.astype(float), 2),
-            "model_name": model_name,
+            "model_name": normalized_model_name,
             "is_prediction": True,
             "source_last_period": source_last_period,
             "generated_at": generated_at,
@@ -439,30 +581,21 @@ def build_prediction_frame(
         "property_type": property_type,
         "source_last_period": source_last_period,
         "observations": int(len(series_df)),
-        "model_name": model_name,
-        "model_label": model_label(model_name),
+        "model_name": normalized_model_name,
+        "model_label": model_label(normalized_model_name),
     }
     return predictions_df, metadata
 
 
-
-def predict_future_prices(city_df: pd.DataFrame, horizon_months: int, model_name: str = DEFAULT_MODEL_NAME) -> tuple[pd.DataFrame, dict[str, object]]:
-    model_name = normalize_model_name(model_name)
+def predict_future_prices(
+    city_df: pd.DataFrame,
+    horizon_months: int,
+    model_name: str = DEFAULT_MODEL_NAME,
+) -> tuple[pd.DataFrame, dict[str, object]]:
+    normalized_model_name = normalize_model_name(model_name)
     city_name, state_code, property_type, series_df, values = model_metadata_base(city_df)
-
-    if model_name == "dlinear":
-        forecast_values = forecast_dlinear(series_df, values, horizon_months)
-    elif model_name == "linear_regression":
-        forecast_values = forecast_linear_regression(values, horizon_months)
-    elif model_name == "random_forest":
-        forecast_values = forecast_random_forest(values, horizon_months)
-    elif model_name == "seasonal_naive":
-        forecast_values = forecast_seasonal_naive(values, horizon_months)
-    else:  # pragma: no cover
-        raise ValueError(f"Unsupported model_name {model_name!r}")
-
-    return build_prediction_frame(city_name, state_code, property_type, series_df, forecast_values, model_name)
-
+    forecast_values = run_model_forecast(series_df, values, horizon_months, normalized_model_name)
+    return build_prediction_frame(city_name, state_code, property_type, series_df, forecast_values, normalized_model_name)
 
 
 def filter_city_data(df: pd.DataFrame, city: str, state_code: str, property_type: str | None = None) -> pd.DataFrame:
@@ -487,14 +620,20 @@ def filter_city_data(df: pd.DataFrame, city: str, state_code: str, property_type
     return filtered.sort_values("period_begin").reset_index(drop=True)
 
 
-
 def read_prediction_csv(output_path: str | Path) -> pd.DataFrame:
     output = Path(output_path)
     if not output.exists() or output.stat().st_size == 0:
         return pd.DataFrame(
             columns=[
-                "city", "state_code", "property_type", "prediction_date", "predicted_median_sale_price",
-                "model_name", "is_prediction", "source_last_period", "generated_at",
+                "city",
+                "state_code",
+                "property_type",
+                "prediction_date",
+                "predicted_median_sale_price",
+                "model_name",
+                "is_prediction",
+                "source_last_period",
+                "generated_at",
             ]
         )
 
@@ -510,13 +649,19 @@ def read_prediction_csv(output_path: str | Path) -> pd.DataFrame:
     return existing
 
 
-
 def write_prediction_csv(df: pd.DataFrame, output_path: str | Path) -> Path:
     output = Path(output_path).expanduser().resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
     ordered_cols = [
-        "city", "state_code", "property_type", "prediction_date", "predicted_median_sale_price",
-        "model_name", "is_prediction", "source_last_period", "generated_at",
+        "city",
+        "state_code",
+        "property_type",
+        "prediction_date",
+        "predicted_median_sale_price",
+        "model_name",
+        "is_prediction",
+        "source_last_period",
+        "generated_at",
     ]
     writable = df.copy()
     for col in ordered_cols:
@@ -525,7 +670,6 @@ def write_prediction_csv(df: pd.DataFrame, output_path: str | Path) -> Path:
     writable = writable[ordered_cols].sort_values(["state_code", "city", "property_type", "prediction_date"]).reset_index(drop=True)
     writable.to_csv(output, index=False)
     return output
-
 
 
 def upsert_predictions(output_path: str | Path, predictions_df: pd.DataFrame) -> Path:
@@ -560,7 +704,6 @@ def upsert_predictions(output_path: str | Path, predictions_df: pd.DataFrame) ->
     return write_prediction_csv(combined, output_path)
 
 
-
 def delete_predictions(output_path: str | Path, city: str, state_code: str, property_type: str | None = None) -> int:
     existing = read_prediction_csv(output_path)
     if existing.empty:
@@ -581,7 +724,6 @@ def delete_predictions(output_path: str | Path, city: str, state_code: str, prop
     if removed:
         write_prediction_csv(existing.loc[~mask].copy(), output_path)
     return removed
-
 
 
 def generate_city_predictions(
@@ -610,8 +752,11 @@ def generate_city_predictions(
     }
 
 
-
-def run_predictions(df: pd.DataFrame, horizon_months: int, model_name: str = DEFAULT_MODEL_NAME) -> tuple[pd.DataFrame, list[str]]:
+def run_predictions(
+    df: pd.DataFrame,
+    horizon_months: int,
+    model_name: str = DEFAULT_MODEL_NAME,
+) -> tuple[pd.DataFrame, list[str]]:
     results: list[pd.DataFrame] = []
     skipped: list[str] = []
 
@@ -631,103 +776,3 @@ def run_predictions(df: pd.DataFrame, horizon_months: int, model_name: str = DEF
     combined = pd.concat(results, ignore_index=True)
     combined = combined.sort_values(["state_code", "city", "property_type", "prediction_date"]).reset_index(drop=True)
     return combined, skipped
-
-
-# CLI -----------------------------------------------------------------------------
-def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Generate future monthly median sale price forecasts for each city and save them to a CSV the D3 site can load."
-    )
-    parser.add_argument("--input", type=str, default=None, help="Path to the monthly historical housing CSV.")
-    parser.add_argument(
-        "--output",
-        type=str,
-        default=str(resolve_default_output_path()),
-        help="Path for the prediction CSV output.",
-    )
-    parser.add_argument(
-        "--horizon-months",
-        type=int,
-        default=DEFAULT_HORIZON_MONTHS,
-        help=f"Number of future months to forecast per city (default: {DEFAULT_HORIZON_MONTHS}).",
-    )
-    parser.add_argument("--city", type=str, default=None, help="Generate/save predictions for one city only.")
-    parser.add_argument("--state-code", type=str, default=None, help="State code for --city.")
-    parser.add_argument("--property-type", type=str, default=None, help="Optional property type filter.")
-    parser.add_argument(
-        "--model-name",
-        type=str,
-        default=DEFAULT_MODEL_NAME,
-        help=f"Prediction model to use (default: {DEFAULT_MODEL_NAME}).",
-    )
-    parser.add_argument(
-        "--print-json",
-        action="store_true",
-        help="Print a compact JSON summary to stdout after saving predictions.",
-    )
-    return parser.parse_args()
-
-
-
-def main() -> None:
-    args = parse_args()
-    if args.horizon_months < 1:
-        raise ValueError("--horizon-months must be at least 1.")
-
-    torch.manual_seed(RANDOM_SEED)
-    np.random.seed(RANDOM_SEED)
-
-    output_path = Path(args.output).expanduser().resolve()
-    model_name = normalize_model_name(args.model_name)
-
-    if args.city or args.state_code:
-        if not args.city or not args.state_code:
-            raise ValueError("--city and --state-code must be provided together.")
-        result = generate_city_predictions(
-            input_path=args.input,
-            output_path=output_path,
-            city=args.city,
-            state_code=args.state_code,
-            property_type=args.property_type,
-            horizon_months=args.horizon_months,
-            model_name=model_name,
-        )
-        if args.print_json:
-            print(json.dumps(result, indent=2))
-        else:
-            prediction = result["prediction"]
-            print(
-                f"Saved {result['prediction_count']} prediction(s) for {prediction['city']}, {prediction['state_code']} "
-                f"using {model_label(model_name)} to {result['saved_to']}"
-            )
-        return
-
-    input_path = resolve_input_path(args.input)
-    monthly_df = load_housing_data(input_path)
-    monthly_results_df, skipped = run_predictions(monthly_df, horizon_months=args.horizon_months, model_name=model_name)
-    saved_to = write_prediction_csv(monthly_results_df, output_path)
-
-    if args.print_json:
-        print(
-            json.dumps(
-                {
-                    "saved_to": str(saved_to),
-                    "prediction_count": int(len(monthly_results_df)),
-                    "skipped": skipped,
-                    "model_name": model_name,
-                    "model_label": model_label(model_name),
-                },
-                indent=2,
-            )
-        )
-        return
-
-    print(f"Saved {len(monthly_results_df)} prediction rows to {saved_to} using {model_label(model_name)}")
-    if skipped:
-        print("Skipped groups:")
-        for item in skipped:
-            print(f"- {item}")
-
-
-if __name__ == "__main__":
-    main()

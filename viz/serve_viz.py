@@ -184,6 +184,9 @@ class Handler(SimpleHTTPRequestHandler):
         if parsed.path == "/api/predictions/active":
             self._handle_active_prediction()
             return
+        if parsed.path == "/api/predictions/models":
+            self._handle_prediction_models()
+            return
         if parsed.path == "/api/predictions/city":
             self._handle_city_predictions(parsed)
             return
@@ -244,6 +247,17 @@ class Handler(SimpleHTTPRequestHandler):
         job = JOBS.get_active_job()
         self._send_json(HTTPStatus.OK, {"job": _serialize_job(job) if job else None})
 
+    def _handle_prediction_models(self) -> None:
+        from housing_pricing_estimator import DEFAULT_MODEL_NAME, list_model_options
+
+        self._send_json(
+            HTTPStatus.OK,
+            {
+                "default_model": DEFAULT_MODEL_NAME,
+                "models": list_model_options(include_unavailable=False),
+            },
+        )
+
     def _handle_generate_prediction(self) -> None:
         payload = self._read_json_body()
         city = str(payload.get("city", "")).strip()
@@ -256,6 +270,14 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if horizon_months < 1:
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": "horizon_months must be at least 1."})
+            return
+
+        try:
+            from housing_pricing_estimator import normalize_model_name
+
+            model_name = normalize_model_name(model_name)
+        except Exception as exc:  # noqa: BLE001
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
             return
 
         if city_prediction_exists_local(PREDICTIONS_CSV, city=city, state_code=state_code, property_type=property_type):

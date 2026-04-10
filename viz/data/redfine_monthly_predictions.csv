@@ -1,5 +1,10 @@
 city,state_code,property_type,prediction_date,predicted_median_sale_price,model_name,is_prediction,source_last_period,generated_at
-Mobile,AL,Single Family Residential,2026-03-01,225998.58,dlinear,True,2026-02-01,2026-04-10 00:16:37 UTC
+Auburn,AL,Single Family Residential,2026-03-01,463850.75,dlinear,True,2026-02-01,2026-04-10 04:22:59 UTC
+Dothan,AL,Single Family Residential,2026-03-01,263000.0,seasonal_naive,True,2026-02-01,2026-04-10 22:48:52 UTC
+Hoover,AL,Single Family Residential,2026-03-01,490329.78,dlinear,True,2026-02-01,2026-04-10 04:00:12 UTC
+Mobile,AL,Single Family Residential,2026-03-01,213000.0,seasonal_naive,True,2026-02-01,2026-04-10 22:49:46 UTC
+Montgomery,AL,Single Family Residential,2026-03-01,196079.89,dlinear,True,2026-02-01,2026-04-10 03:58:43 UTC
+Tuscaloosa,AL,Single Family Residential,2026-03-01,337179.09,dlinear,True,2026-02-01,2026-04-10 23:16:12 UTC
 Miami Beach,FL,Single Family Residential,2026-03-01,3590642.5,DLinear,True,2026-02-01,2026-04-05 04:49:26 UTC
 Atlanta,GA,Single Family Residential,2026-03-01,474379.91,dlinear,True,2026-02-01,2026-04-09 23:57:38 UTC
 Biloxi,MS,Single Family Residential,2026-03-01,273813.78,DLinear,True,2026-02-01,2026-04-05 04:47:10 UTC
