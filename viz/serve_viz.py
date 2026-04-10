@@ -1,13 +1,4 @@
 #!/usr/bin/env python3
-"""Serve the visualization files and expose local prediction APIs.
-
-Run from anywhere:
-  python serve_viz.py
-
-Then open:
-  http://127.0.0.1:8765/index.html
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -42,6 +33,7 @@ class PredictionJob:
     city: str
     state_code: str
     property_type: str
+    model_name: str
     horizon_months: int
     process: mp.Process
     result_queue: mp.Queue
@@ -56,7 +48,7 @@ class JobRegistry:
         self._jobs: dict[str, PredictionJob] = {}
         self._lock = threading.Lock()
 
-    def create_or_get_active_job(self, city: str, state_code: str, property_type: str, horizon_months: int) -> tuple[PredictionJob, bool]:
+    def create_or_get_active_job(self, city: str, state_code: str, property_type: str, model_name: str, horizon_months: int) -> tuple[PredictionJob, bool]:
         with self._lock:
             active_job = self._active_job_locked()
             if active_job:
@@ -72,6 +64,7 @@ class JobRegistry:
                     "city": city,
                     "state_code": state_code,
                     "property_type": property_type,
+                    "model_name": model_name,
                     "horizon_months": horizon_months,
                 },
                 daemon=True,
@@ -81,6 +74,7 @@ class JobRegistry:
                 city=city,
                 state_code=state_code,
                 property_type=property_type,
+                model_name=model_name,
                 horizon_months=horizon_months,
                 process=process,
                 result_queue=q,
@@ -151,6 +145,7 @@ def _prediction_worker(
     city: str,
     state_code: str,
     property_type: str,
+    model_name: str,
     horizon_months: int,
 ) -> None:
     try:
@@ -163,6 +158,7 @@ def _prediction_worker(
             state_code=state_code,
             property_type=property_type or None,
             horizon_months=horizon_months,
+            model_name=model_name,
         )
         result_queue.put({"status": "completed", "result": result})
     except Exception as exc:  # noqa: BLE001
@@ -253,6 +249,7 @@ class Handler(SimpleHTTPRequestHandler):
         city = str(payload.get("city", "")).strip()
         state_code = str(payload.get("state_code", "")).strip().upper()
         property_type = str(payload.get("property_type", "Unknown")).strip() or "Unknown"
+        model_name = str(payload.get("model_name", "dlinear")).strip() or "dlinear"
         horizon_months = int(payload.get("horizon_months", 1) or 1)
         if not city or not state_code:
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": "city and state_code are required."})
@@ -261,10 +258,15 @@ class Handler(SimpleHTTPRequestHandler):
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": "horizon_months must be at least 1."})
             return
 
+        if city_prediction_exists_local(PREDICTIONS_CSV, city=city, state_code=state_code, property_type=property_type):
+            self._send_json(HTTPStatus.CONFLICT, {"error": "A saved prediction already exists for this city. Remove it before generating another model."})
+            return
+
         job, created = JOBS.create_or_get_active_job(
             city=city,
             state_code=state_code,
             property_type=property_type,
+            model_name=model_name,
             horizon_months=horizon_months,
         )
         self._send_json(HTTPStatus.ACCEPTED if created else HTTPStatus.OK, _serialize_job(job))
@@ -319,6 +321,7 @@ def _serialize_job(job: PredictionJob) -> dict:
         "city": job.city,
         "state_code": job.state_code,
         "property_type": job.property_type,
+        "model_name": job.model_name,
         "horizon_months": job.horizon_months,
         "status": job.status,
         "started_at": job.started_at,
@@ -352,6 +355,24 @@ def _single_query_value(query: dict[str, list[str]], key: str) -> str | None:
 def _required_query_value(query: dict[str, list[str]], key: str) -> str:
     return _single_query_value(query, key) or ""
 
+
+
+def city_prediction_exists_local(output_path: str | Path, city: str, state_code: str, property_type: str | None = None) -> bool:
+    existing = read_prediction_csv_local(output_path)
+    if existing.empty:
+        return False
+
+    city_key = city.strip().casefold()
+    state_key = state_code.strip().upper()
+    mask = (
+        existing["city"].astype(str).str.strip().str.casefold() == city_key
+    ) & (
+        existing["state_code"].astype(str).str.strip().str.upper() == state_key
+    )
+    if property_type:
+        mask &= existing["property_type"].astype(str).str.strip() == property_type.strip()
+
+    return bool(mask.any())
 
 
 def read_prediction_csv_local(output_path: str | Path) -> pd.DataFrame:

@@ -4,7 +4,7 @@
   const MAP_URL = "https://cdn.jsdelivr.net/npm/us-atlas@3/counties-10m.json";
 
   const DEFAULT_DATA_CANDIDATES = [
-    "./data/redfine_month_data.csv"
+    "./data/redfin_monthly_data.csv"
   ];
 
   const DEFAULT_PREDICTION_CANDIDATES = [
@@ -65,6 +65,13 @@
     { key: "off_market_in_two_weeks", label: "Off market in 2 weeks", type: "percent_ratio" },
   ];
 
+  const MODEL_OPTIONS = [
+    { key: "dlinear", label: "DLinear" },
+    { key: "linear_regression", label: "Linear Regression" },
+    { key: "random_forest", label: "Random Forest" },
+    { key: "seasonal_naive", label: "Seasonal Naive" },
+  ];
+
   const fmtMoney = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
   const fmtInteger = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
   const fmtNumber = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
@@ -106,18 +113,17 @@
   const cityListMeta = document.getElementById("cityListMeta");
   const cityPredictionEmpty = document.getElementById("cityPredictionEmpty");
   const cityPredictionSelected = document.getElementById("cityPredictionSelected");
-  const cityPredictionHeading = document.getElementById("cityPredictionHeading");
-  const cityPredictionMeta = document.getElementById("cityPredictionMeta");
   const cityPredictionStatus = document.getElementById("cityPredictionStatus");
   const cityPredictionResult = document.getElementById("cityPredictionResult");
+  const cityPredictionModel = document.getElementById("cityPredictionModel");
   const cityPredictionTargetMonth = document.getElementById("cityPredictionTargetMonth");
   const cityPredictionValue = document.getElementById("cityPredictionValue");
   const cityPredictionGenerated = document.getElementById("cityPredictionGenerated");
   const cityPredictionYoy = document.getElementById("cityPredictionYoy");
+  const predictionModelSelect = document.getElementById("predictionModelSelect");
   const predictBtn = document.getElementById("predictBtn");
   const cancelPredictionBtn = document.getElementById("cancelPredictionBtn");
   const removePredictionBtn = document.getElementById("removePredictionBtn");
-  const regeneratePredictionBtn = document.getElementById("regeneratePredictionBtn");
   const slider = document.getElementById("period-slider");
   const readout = document.getElementById("period-readout");
 
@@ -246,6 +252,16 @@
     return `${value >= 0 ? "+" : ""}${fmtPercent.format(value)}`;
   }
 
+
+  function modelLabel(modelName) {
+    const key = cleanText(modelName).toLowerCase().replace(/-/g, "_").replace(/\s+/g, "_");
+    return MODEL_OPTIONS.find((option) => option.key === key)?.label ?? cleanText(modelName) ?? "—";
+  }
+
+  function selectedModelName() {
+    return cleanText(predictionModelSelect?.value).toLowerCase() || "dlinear";
+  }
+
   function formatTimestamp(value) {
     const text = cleanText(value);
     if (!text) return "—";
@@ -268,12 +284,9 @@
     if (!valid.length) {
       return () => STATE_EMPTY_FILL;
     }
-    const absValues = valid.map((value) => Math.abs(value)).sort(d3.ascending);
-    let extent = d3.quantile(absValues, 0.9) ?? absValues[absValues.length - 1] ?? 0.01;
-    extent = Math.max(extent, 0.02);
     return d3.scaleLinear()
-      .domain([-extent, 0, extent])
-      .range(["#fff7bc", "#f59e0b", "#b91c1c"])
+      .domain([-0.10, 0, 0.10])
+      .range(["#16a34a", "#facc15", "#dc2626"])
       .clamp(true);
   }
 
@@ -1069,11 +1082,10 @@
     return metrics.find((metric) => metric.period === nextPeriod) ?? metrics[0] ?? null;
   }
 
-  function setPredictionActionVisibility({ predict = false, cancel = false, remove = false, regenerate = false }) {
+  function setPredictionActionVisibility({ predict = false, cancel = false, remove = false }) {
     if (predictBtn) predictBtn.hidden = !predict;
     if (cancelPredictionBtn) cancelPredictionBtn.hidden = !cancel;
     if (removePredictionBtn) removePredictionBtn.hidden = !remove;
-    if (regeneratePredictionBtn) regeneratePredictionBtn.hidden = !regenerate;
   }
 
   function activeJobMatchesContext(context) {
@@ -1092,6 +1104,7 @@
       city: cleanText(job.city),
       stateCode: cleanText(job.state_code).toUpperCase(),
       propertyType: cleanText(job.property_type) || "Unknown",
+      modelName: cleanText(job.model_name || job.modelName || job.result?.prediction?.model_name) || "dlinear",
       status: cleanText(job.status) || "running",
       error: cleanText(job.error),
       startedAt: cleanText(job.started_at),
@@ -1100,7 +1113,7 @@
 
   function activeJobSummary() {
     if (!activePredictionJob) return "";
-    return `${activePredictionJob.city}, ${activePredictionJob.stateCode}`;
+    return `${activePredictionJob.city}, ${activePredictionJob.stateCode} (${modelLabel(activePredictionJob.modelName)})`;
   }
 
   async function syncActivePredictionJobFromServer() {
@@ -1130,12 +1143,13 @@
     if (!selectedCityContext) {
       cityPredictionEmpty.hidden = false;
       cityPredictionSelected.hidden = true;
+      if (predictionModelSelect) predictionModelSelect.disabled = true;
       if (cityPredictionStatus) {
         cityPredictionStatus.textContent = "Select a city to generate a next-month prediction.";
         cityPredictionStatus.classList.remove("loading");
       }
       if (cityPredictionResult) cityPredictionResult.hidden = true;
-      setPredictionActionVisibility({ predict: false, cancel: false, remove: false, regenerate: false });
+      setPredictionActionVisibility({ predict: false, cancel: false, remove: false });
       return;
     }
 
@@ -1146,16 +1160,17 @@
     const targetPeriod = predictionMetric?.period ?? nextPredictionPeriod();
     const targetLabel = targetPeriod ? formatPeriodLabel(targetPeriod) : "Next month";
 
-    if (cityPredictionHeading) cityPredictionHeading.textContent = "";
-    if (cityPredictionMeta) {
-      cityPredictionMeta.textContent = "";
-      cityPredictionMeta.hidden = true;
-    }
     if (cityPredictionTargetMonth) cityPredictionTargetMonth.textContent = targetLabel;
+    if (cityPredictionModel) cityPredictionModel.textContent = predictionMetric?.modelName ? modelLabel(predictionMetric.modelName) : modelLabel(selectedModelName());
 
     if (activeJobMatchesContext(context)) {
+      if (predictionModelSelect) predictionModelSelect.disabled = true;
       if (cityPredictionStatus) {
-        cityPredictionStatus.textContent = `Generating prediction for ${targetLabel}…`;
+        const activeModel = modelLabel(activePredictionJob?.modelName || selectedModelName());
+        const isFinalizing = cleanText(activePredictionJob?.status).toLowerCase() === "finalizing";
+        cityPredictionStatus.textContent = isFinalizing
+          ? `Finalizing ${activeModel} prediction for ${targetLabel}…`
+          : `Generating a ${activeModel} prediction for ${targetLabel}…`;
         cityPredictionStatus.classList.add("loading");
       }
       if (cityPredictionResult) cityPredictionResult.hidden = !predictionMetric;
@@ -1164,47 +1179,54 @@
         if (cityPredictionYoy) cityPredictionYoy.textContent = formatSignedPercent(predictionMetric.median_sale_price_yoy);
         if (cityPredictionGenerated) cityPredictionGenerated.textContent = formatTimestamp(predictionMetric.lastUpdated);
       }
-      setPredictionActionVisibility({ predict: false, cancel: true, remove: false, regenerate: false });
+      setPredictionActionVisibility({ predict: false, cancel: true, remove: false });
       return;
     }
 
     if (cityPredictionStatus) cityPredictionStatus.classList.remove("loading");
 
     if (anyPredictionJobActive()) {
+      if (predictionModelSelect) predictionModelSelect.disabled = true;
       if (cityPredictionStatus) cityPredictionStatus.textContent = `Another prediction is already running for ${activeJobSummary()}. Only one prediction can run at a time.`;
       if (cityPredictionResult) cityPredictionResult.hidden = !predictionMetric;
       if (predictionMetric) {
+        if (cityPredictionModel) cityPredictionModel.textContent = modelLabel(predictionMetric.modelName);
         if (cityPredictionValue) cityPredictionValue.textContent = formatMetricValue(METRIC_DEFS[0], predictionMetric.median_sale_price);
         if (cityPredictionYoy) cityPredictionYoy.textContent = formatSignedPercent(predictionMetric.median_sale_price_yoy);
         if (cityPredictionGenerated) cityPredictionGenerated.textContent = formatTimestamp(predictionMetric.lastUpdated);
-        setPredictionActionVisibility({ predict: false, cancel: false, remove: true, regenerate: false });
+        setPredictionActionVisibility({ predict: false, cancel: false, remove: true });
       } else {
         if (cityPredictionGenerated) cityPredictionGenerated.textContent = "—";
         if (cityPredictionYoy) cityPredictionYoy.textContent = "—";
         if (cityPredictionValue) cityPredictionValue.textContent = "—";
-        setPredictionActionVisibility({ predict: false, cancel: false, remove: false, regenerate: false });
+        setPredictionActionVisibility({ predict: false, cancel: false, remove: false });
       }
       return;
     }
 
     if (predictionMetric) {
-      if (cityPredictionStatus) cityPredictionStatus.textContent = "";
+      if (predictionModelSelect) {
+        predictionModelSelect.value = cleanText(predictionMetric.modelName).toLowerCase().replace(/-/g, "_").replace(/\s+/g, "_") || "dlinear";
+        predictionModelSelect.disabled = true;
+      }
+      if (cityPredictionStatus) cityPredictionStatus.textContent = `Saved ${modelLabel(predictionMetric.modelName)} prediction. Remove it to try another model.`;
       if (cityPredictionResult) cityPredictionResult.hidden = false;
+      if (cityPredictionModel) cityPredictionModel.textContent = modelLabel(predictionMetric.modelName);
       if (cityPredictionValue) cityPredictionValue.textContent = formatMetricValue(METRIC_DEFS[0], predictionMetric.median_sale_price);
       if (cityPredictionYoy) cityPredictionYoy.textContent = formatSignedPercent(predictionMetric.median_sale_price_yoy);
       if (cityPredictionGenerated) cityPredictionGenerated.textContent = formatTimestamp(predictionMetric.lastUpdated);
-      setPredictionActionVisibility({ predict: false, cancel: false, remove: true, regenerate: true });
+      setPredictionActionVisibility({ predict: false, cancel: false, remove: true });
       return;
     }
 
+    if (predictionModelSelect) predictionModelSelect.disabled = false;
     if (cityPredictionStatus) cityPredictionStatus.textContent = `No saved prediction yet for ${targetLabel}.`;
     if (cityPredictionResult) cityPredictionResult.hidden = true;
+    if (cityPredictionModel) cityPredictionModel.textContent = modelLabel(selectedModelName());
     if (cityPredictionValue) cityPredictionValue.textContent = "—";
     if (cityPredictionYoy) cityPredictionYoy.textContent = "—";
     if (cityPredictionGenerated) cityPredictionGenerated.textContent = "—";
-    if (cityPredictionGenerated) cityPredictionGenerated.textContent = "—";
-    if (cityPredictionValue) cityPredictionValue.textContent = "—";
-    setPredictionActionVisibility({ predict: true, cancel: false, remove: false, regenerate: false });
+    setPredictionActionVisibility({ predict: true, cancel: false, remove: false });
   }
 
   async function apiJson(url, options = {}) {
@@ -1283,15 +1305,22 @@
           return;
         }
 
-        activePredictionJob = null;
         stopPredictionPolling();
-        updatePredictionPanel();
 
         if (payload.status === "completed") {
+          if (activePredictionJob && activePredictionJob.id === jobId) {
+            activePredictionJob.status = "finalizing";
+          }
+          updatePredictionPanel();
           await reloadStorePreservingView();
+          activePredictionJob = null;
+          updatePredictionPanel();
           setStatus(`Prediction saved for ${context.cityName}, ${context.stateCode}.`);
           return;
         }
+
+        activePredictionJob = null;
+        updatePredictionPanel();
 
         if (payload.status === "canceled") {
           updatePredictionPanel();
@@ -1329,6 +1358,7 @@
           state_code: context.stateCode,
           property_type: context.propertyType,
           horizon_months: 1,
+          model_name: selectedModelName(),
         }),
       });
       activePredictionJob = normalizeActivePredictionJob(payload);
@@ -1503,7 +1533,7 @@
 
     toolbarTitle.textContent = "United States";
     toolbarNote.textContent = currentPeriodIsPrediction()
-      ? "State click = county view with city dots. Color = predicted median sale price."
+      ? "State click = county view with city dots. Color = predicted YoY change."
       : "State click = county view with city dots. Color = median sale price YoY change.";
     if (panelTitle) panelTitle.textContent = "No state selected";
     if (panelSub) panelSub.textContent = "Start by clicking a state on the map.";
@@ -1645,7 +1675,7 @@
 
     toolbarTitle.textContent = stateName;
     toolbarNote.textContent = currentPeriodIsPrediction()
-      ? `${withMetrics.length} plotted cities with forecast data for ${currentDisplayPeriodLabel()}. Color = predicted median sale price.`
+      ? `${withMetrics.length} plotted cities with forecast data for ${currentDisplayPeriodLabel()}. Color = predicted YoY change.`
       : `${withMetrics.length} plotted cities with data for ${currentDisplayPeriodLabel()}.`;
     if (panelTitle) panelTitle.textContent = stateName;
     if (stateNameEl) stateNameEl.textContent = stateName;
@@ -1708,7 +1738,7 @@
       renderNationalView();
       toolbarTitle.textContent = "United States";
       toolbarNote.textContent = currentPeriodIsPrediction()
-        ? "State click = county view with city dots. Color = predicted median sale price."
+        ? "State click = county view with city dots. Color = predicted YoY change."
         : "State click = county view with city dots. Color = median sale price YoY change.";
       resetSidebar();
       setStatus(`Showing all states for ${currentDisplayPeriodLabel()}. Click a state to view counties and city dots.`);
@@ -1789,7 +1819,7 @@
       if (predictBtn) predictBtn.addEventListener("click", () => { void startPredictionForSelectedCity(); });
       if (cancelPredictionBtn) cancelPredictionBtn.addEventListener("click", () => { void cancelActivePrediction(); });
       if (removePredictionBtn) removePredictionBtn.addEventListener("click", () => { void removePredictionForSelectedCity(); });
-      if (regeneratePredictionBtn) regeneratePredictionBtn.addEventListener("click", () => { void startPredictionForSelectedCity(); });
+      if (predictionModelSelect) predictionModelSelect.addEventListener("change", () => updatePredictionPanel());
       if (mapTipCloseBtn && mapTipEl) {
         mapTipCloseBtn.addEventListener("click", (event) => {
           event.stopPropagation();

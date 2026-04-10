@@ -1106,3 +1106,114 @@ select {
   }
 }
 
+
+/* vNext map legend + prediction model UI */
+.map-yoy-legend,
+.map-tip,
+.floating-reset {
+  z-index: 7;
+}
+
+.map-yoy-legend {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(320px, calc(100% - 220px));
+  pointer-events: none;
+}
+
+.map-yoy-legend-bar {
+  height: 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(17, 24, 39, 0.28);
+  background: linear-gradient(90deg, #16a34a 0%, #facc15 50%, #dc2626 100%);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.18);
+}
+
+.map-yoy-legend-labels {
+  margin-top: 6px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  color: #334155;
+  font-size: 0.78rem;
+  font-weight: 800;
+  text-shadow: 0 1px 2px rgba(255, 255, 255, 0.95);
+}
+
+.map-tip {
+  position: absolute;
+  top: 34px;
+  left: 16px;
+  max-width: 360px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  box-shadow: var(--shadow);
+}
+
+.floating-reset {
+  position: absolute;
+  top: 34px;
+  right: 16px;
+  z-index: 7;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.12);
+}
+
+svg {
+  background: radial-gradient(circle at top, #f4f8fd 0%, #eef4fb 50%, #e6eef8 100%);
+}
+
+@media (max-width: 700px) {
+  .map-yoy-legend {
+    top: 10px;
+    width: min(240px, calc(100% - 170px));
+  }
+
+  .map-tip {
+    top: 28px;
+    left: 10px;
+    max-width: min(250px, calc(100% - 120px));
+  }
+
+  .floating-reset {
+    top: 28px;
+    right: 10px;
+  }
+}
+
+.prediction-model-picker {
+  display: grid;
+  gap: 6px;
+}
+
+.prediction-model-picker label {
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.prediction-model-picker select:disabled {
+  opacity: 0.75;
+  background: #f8fafc;
+  cursor: default;
+}
+
+@media (max-width: 700px) {
+  .map-overlay-top {
+    width: calc(100% - 20px);
+    top: 10px;
+  }
+
+
+  .map-overlay-controls {
+    gap: 8px;
+  }
+
+  .map-tip {
+    flex-basis: 100%;
+    max-width: none;
+  }
+}
