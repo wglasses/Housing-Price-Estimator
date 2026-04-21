@@ -2,6 +2,16 @@
 
 This project trains and evaluates housing price prediction models using Redfin city-level data.
 
+## Run the D3 Website
+
+From the project root:
+
+```bash
+python viz/serve_viz.py --port 9000
+```
+
+Then open the URL shown in the console (for example, http://localhost:9000).
+
 ## Run without Docker
 
 From the project root, install dependencies:

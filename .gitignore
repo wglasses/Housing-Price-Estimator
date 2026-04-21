@@ -1,3 +1,5 @@
 __pycache__/
 *.pyc
 *.pkl
+/viz/__pycache__/
+viz/data/redfine_monthly_predictions.csv
