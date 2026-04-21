@@ -7,6 +7,7 @@ import warnings
 from pathlib import Path
 from typing import Iterable
 
+import joblib
 import matplotlib
 import numpy as np
 import pandas as pd
@@ -50,6 +51,7 @@ BATCH_SIZE = 8
 RANDOM_SEED = 0
 DEFAULT_HORIZON_MONTHS = 1
 DEFAULT_MODEL_NAME = "dlinear"
+SAVED_RF_MODEL_PATH = ROOT_DIR / "src" / "random_forest_model.pkl"
 
 # To add a new prediction model:
 #   1) Create a new forecast_* function below with the shared signature:
@@ -128,6 +130,7 @@ def build_model_aliases() -> dict[str, str]:
 
 
 MODEL_ALIASES = build_model_aliases()
+_SAVED_RF_PIPELINE = None
 
 
 def get_calendar_encoders(freq: str = "monthly") -> dict:
@@ -495,22 +498,110 @@ def forecast_linear_regression(
 
 def forecast_random_forest(
     *,
+    city_df: pd.DataFrame,
     series_df: pd.DataFrame,
     values: np.ndarray,
     horizon_months: int,
-    n_estimators: int = 300,
-    min_samples_leaf: int = 1,
-    n_jobs: int = 1,
     **_: object,
 ) -> np.ndarray:
-    del series_df
-    regressor = RandomForestRegressor(
-        n_estimators=n_estimators,
-        random_state=RANDOM_SEED,
-        min_samples_leaf=min_samples_leaf,
-        n_jobs=n_jobs,
-    )
-    return iterative_forecast_from_regressor(regressor, values, horizon_months)
+    pipeline = load_saved_random_forest_pipeline()
+    if pipeline is None:
+        raise FileNotFoundError(
+            f"Saved model not found at {SAVED_RF_MODEL_PATH}. "
+            "Train it first with: python src/random_forest_estimator.py"
+        )
+
+    latest_row = city_df.sort_values("period_begin").iloc[-1]
+    city_name = clean_text(latest_row.get("city", "")) or clean_text(latest_row.get("city_name", ""))
+    state_code = clean_text(latest_row.get("state_code", "")).upper() or clean_text(latest_row.get("state_code_norm", "")).upper()
+    if not city_name or not state_code:
+        raise ValueError("City/state values are required to run the saved Random Forest model.")
+
+    history = values.astype(float).tolist()
+    forecasts: list[float] = []
+    next_period = pd.Timestamp(series_df["period_begin"].max()) + pd.offsets.MonthBegin(1)
+
+    for _ in range(horizon_months):
+        feature_row = build_saved_rf_feature_row(
+            latest_row=latest_row,
+            city_name=city_name,
+            state_code=state_code,
+            history=history,
+            period_begin=next_period,
+        )
+        prediction = float(pipeline.predict(pd.DataFrame([feature_row]))[0])
+        forecasts.append(prediction)
+        history.append(prediction)
+        next_period = next_period + pd.offsets.MonthBegin(1)
+
+    return np.asarray(forecasts, dtype=float)
+
+
+def load_saved_random_forest_pipeline():
+    global _SAVED_RF_PIPELINE
+    if _SAVED_RF_PIPELINE is not None:
+        return _SAVED_RF_PIPELINE
+    if not SAVED_RF_MODEL_PATH.exists():
+        return None
+    data = joblib.load(SAVED_RF_MODEL_PATH)
+    _SAVED_RF_PIPELINE = data.get("pipeline")
+    return _SAVED_RF_PIPELINE
+
+
+def build_saved_rf_feature_row(
+    *,
+    latest_row: pd.Series,
+    city_name: str,
+    state_code: str,
+    history: list[float],
+    period_begin: pd.Timestamp,
+) -> dict[str, float | str]:
+    def row_num(name: str, default: float = 0.0) -> float:
+        value = latest_row.get(name, default)
+        try:
+            if pd.isna(value):
+                return float(default)
+            return float(value)
+        except Exception:  # noqa: BLE001
+            return float(default)
+
+    lag_1 = float(history[-1])
+    lag_3 = float(history[-3] if len(history) >= 3 else history[-1])
+    lag_6 = float(history[-6] if len(history) >= 6 else history[-1])
+    lag_12 = float(history[-12] if len(history) >= 12 else history[-1])
+
+    last_3 = np.asarray(history[-3:] if len(history) >= 3 else history, dtype=float)
+    last_6 = np.asarray(history[-6:] if len(history) >= 6 else history, dtype=float)
+
+    month = int(period_begin.month)
+    year = int(period_begin.year)
+
+    return {
+        "year": year,
+        "month": month,
+        "month_sin": float(np.sin(2 * np.pi * month / 12.0)),
+        "month_cos": float(np.cos(2 * np.pi * month / 12.0)),
+        "city": city_name,
+        "state_code": state_code,
+        "median_list_price": row_num("median_list_price", lag_1),
+        "homes_sold": row_num("homes_sold"),
+        "new_listings": row_num("new_listings"),
+        "pending_sales": row_num("pending_sales"),
+        "inventory": row_num("inventory"),
+        "months_of_supply": row_num("months_of_supply"),
+        "median_dom": row_num("median_dom"),
+        "avg_sale_to_list": row_num("avg_sale_to_list"),
+        "sold_above_list": row_num("sold_above_list"),
+        "price_drops": row_num("price_drops"),
+        "off_market_in_two_weeks": row_num("off_market_in_two_weeks"),
+        "sale_price_lag_1": lag_1,
+        "sale_price_lag_3": lag_3,
+        "sale_price_lag_6": lag_6,
+        "sale_price_lag_12": lag_12,
+        "sale_price_roll_mean_3": float(np.mean(last_3)),
+        "sale_price_roll_mean_6": float(np.mean(last_6)),
+        "sale_price_roll_std_3": float(np.std(last_3, ddof=1)) if len(last_3) > 1 else 0.0,
+    }
 
 
 def forecast_seasonal_naive(
@@ -532,7 +623,7 @@ def forecast_seasonal_naive(
     return np.asarray(forecasts, dtype=float)
 
 
-def run_model_forecast(series_df: pd.DataFrame, values: np.ndarray, horizon_months: int, model_name: str) -> np.ndarray:
+def run_model_forecast(city_df: pd.DataFrame, series_df: pd.DataFrame, values: np.ndarray, horizon_months: int, model_name: str) -> np.ndarray:
     normalized = normalize_model_name(model_name)
     config = PREDICTION_MODEL_CONFIGS[normalized]
     method_name = clean_text(config.get("method"))
@@ -540,6 +631,7 @@ def run_model_forecast(series_df: pd.DataFrame, values: np.ndarray, horizon_mont
     if not callable(runner):
         raise ValueError(f"Configured method {method_name!r} for model {normalized!r} was not found.")
     return runner(
+        city_df=city_df,
         series_df=series_df,
         values=values,
         horizon_months=horizon_months,
@@ -594,7 +686,7 @@ def predict_future_prices(
 ) -> tuple[pd.DataFrame, dict[str, object]]:
     normalized_model_name = normalize_model_name(model_name)
     city_name, state_code, property_type, series_df, values = model_metadata_base(city_df)
-    forecast_values = run_model_forecast(series_df, values, horizon_months, normalized_model_name)
+    forecast_values = run_model_forecast(city_df, series_df, values, horizon_months, normalized_model_name)
     return build_prediction_frame(city_name, state_code, property_type, series_df, forecast_values, normalized_model_name)
 
 
