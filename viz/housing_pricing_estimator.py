@@ -11,7 +11,11 @@ import joblib
 import matplotlib
 import numpy as np
 import pandas as pd
-import torch
+
+try:
+    import torch
+except Exception:  # noqa: BLE001
+    torch = None
 
 try:
     from darts import TimeSeries
@@ -52,6 +56,7 @@ RANDOM_SEED = 0
 DEFAULT_HORIZON_MONTHS = 1
 DEFAULT_MODEL_NAME = "dlinear"
 SAVED_RF_MODEL_PATH = ROOT_DIR / "src" / "random_forest_model.pkl"
+SAVED_XGBOOST_MODEL_PATH = ROOT_DIR / "src" / "xgboost_regressor.pkl"
 
 # To add a new prediction model:
 #   1) Create a new forecast_* function below with the shared signature:
@@ -88,6 +93,13 @@ PREDICTION_MODEL_CONFIGS = {
             "n_jobs": 1,
         },
     },
+    "xgboost": {
+        "label": "XGBoost",
+        "method": "forecast_xgboost",
+        "aliases": ["xgboost", "xgb"],
+        "description": "Gradient-boosted tree regression over monthly market features.",
+        "method_kwargs": {},
+    },
     "seasonal_naive": {
         "label": "Seasonal Naive",
         "method": "forecast_seasonal_naive",
@@ -109,7 +121,8 @@ warnings.filterwarnings(
     category=FutureWarning,
 )
 
-torch.manual_seed(RANDOM_SEED)
+if torch is not None:
+    torch.manual_seed(RANDOM_SEED)
 np.random.seed(RANDOM_SEED)
 
 
@@ -131,6 +144,27 @@ def build_model_aliases() -> dict[str, str]:
 
 MODEL_ALIASES = build_model_aliases()
 _SAVED_RF_PIPELINE = None
+_SAVED_XGBOOST_PIPELINE = None
+_SAVED_RF_LOAD_ERROR = ""
+_SAVED_XGBOOST_LOAD_ERROR = ""
+
+
+def saved_model_availability(model_key: str) -> tuple[bool, str]:
+    if model_key == "dlinear":
+        return (DARTS_AVAILABLE, "" if DARTS_AVAILABLE else "darts is not installed")
+    if model_key == "random_forest":
+        if not SAVED_RF_MODEL_PATH.exists():
+            return (False, f"saved model not found at {SAVED_RF_MODEL_PATH}")
+        pipeline = load_saved_random_forest_pipeline()
+        reason = _SAVED_RF_LOAD_ERROR or f"saved model could not be loaded from {SAVED_RF_MODEL_PATH}"
+        return (pipeline is not None, "" if pipeline is not None else reason)
+    if model_key == "xgboost":
+        if not SAVED_XGBOOST_MODEL_PATH.exists():
+            return (False, f"saved model not found at {SAVED_XGBOOST_MODEL_PATH}")
+        pipeline = load_saved_xgboost_pipeline()
+        reason = _SAVED_XGBOOST_LOAD_ERROR or f"saved model could not be loaded from {SAVED_XGBOOST_MODEL_PATH}"
+        return (pipeline is not None, "" if pipeline is not None else reason)
+    return (True, "")
 
 
 def get_calendar_encoders(freq: str = "monthly") -> dict:
@@ -159,11 +193,7 @@ def get_calendar_encoders(freq: str = "monthly") -> dict:
 def list_model_options(*, include_unavailable: bool = True) -> list[dict[str, object]]:
     options: list[dict[str, object]] = []
     for key, config in PREDICTION_MODEL_CONFIGS.items():
-        available = True
-        unavailable_reason = ""
-        if key == "dlinear" and not DARTS_AVAILABLE:
-            available = False
-            unavailable_reason = "darts is not installed"
+        available, unavailable_reason = saved_model_availability(key)
         if include_unavailable or available:
             options.append(
                 {
@@ -538,14 +568,41 @@ def forecast_random_forest(
 
 
 def load_saved_random_forest_pipeline():
-    global _SAVED_RF_PIPELINE
+    global _SAVED_RF_PIPELINE, _SAVED_RF_LOAD_ERROR
     if _SAVED_RF_PIPELINE is not None:
         return _SAVED_RF_PIPELINE
     if not SAVED_RF_MODEL_PATH.exists():
         return None
-    data = joblib.load(SAVED_RF_MODEL_PATH)
+    try:
+        data = joblib.load(SAVED_RF_MODEL_PATH)
+    except Exception as exc:  # noqa: BLE001
+        _SAVED_RF_LOAD_ERROR = f"saved model could not be loaded from {SAVED_RF_MODEL_PATH}: {exc}"
+        return None
     _SAVED_RF_PIPELINE = data.get("pipeline")
+    if _SAVED_RF_PIPELINE is None:
+        _SAVED_RF_LOAD_ERROR = f"saved model payload at {SAVED_RF_MODEL_PATH} did not include a pipeline"
+    else:
+        _SAVED_RF_LOAD_ERROR = ""
     return _SAVED_RF_PIPELINE
+
+
+def load_saved_xgboost_pipeline():
+    global _SAVED_XGBOOST_PIPELINE, _SAVED_XGBOOST_LOAD_ERROR
+    if _SAVED_XGBOOST_PIPELINE is not None:
+        return _SAVED_XGBOOST_PIPELINE
+    if not SAVED_XGBOOST_MODEL_PATH.exists():
+        return None
+    try:
+        data = joblib.load(SAVED_XGBOOST_MODEL_PATH)
+    except Exception as exc:  # noqa: BLE001
+        _SAVED_XGBOOST_LOAD_ERROR = f"saved model could not be loaded from {SAVED_XGBOOST_MODEL_PATH}: {exc}"
+        return None
+    _SAVED_XGBOOST_PIPELINE = data.get("pipeline")
+    if _SAVED_XGBOOST_PIPELINE is None:
+        _SAVED_XGBOOST_LOAD_ERROR = f"saved model payload at {SAVED_XGBOOST_MODEL_PATH} did not include a pipeline"
+    else:
+        _SAVED_XGBOOST_LOAD_ERROR = ""
+    return _SAVED_XGBOOST_PIPELINE
 
 
 def build_saved_rf_feature_row(
@@ -602,6 +659,72 @@ def build_saved_rf_feature_row(
         "sale_price_roll_mean_6": float(np.mean(last_6)),
         "sale_price_roll_std_3": float(np.std(last_3, ddof=1)) if len(last_3) > 1 else 0.0,
     }
+
+
+def build_saved_xgboost_feature_row(
+    *,
+    latest_row: pd.Series,
+    city_name: str,
+    state_code: str,
+    period_begin: pd.Timestamp,
+) -> dict[str, float | str]:
+    def row_num(name: str, default: float = 0.0) -> float:
+        value = latest_row.get(name, default)
+        try:
+            if pd.isna(value):
+                return float(default)
+            return float(value)
+        except Exception:  # noqa: BLE001
+            return float(default)
+
+    return {
+        "year": int(period_begin.year),
+        "month": int(period_begin.month),
+        "city": city_name,
+        "state_code": state_code,
+        "median_list_price": row_num("median_list_price", row_num("median_sale_price")),
+        "homes_sold": row_num("homes_sold"),
+        "new_listings": row_num("new_listings"),
+    }
+
+
+def forecast_xgboost(
+    *,
+    city_df: pd.DataFrame,
+    series_df: pd.DataFrame,
+    values: np.ndarray,
+    horizon_months: int,
+    **_: object,
+) -> np.ndarray:
+    del series_df, values
+    pipeline = load_saved_xgboost_pipeline()
+    if pipeline is None:
+        raise FileNotFoundError(
+            f"Saved model not found at {SAVED_XGBOOST_MODEL_PATH}. "
+            "Train it first with: python src/xgboost_regressor.py"
+        )
+
+    latest_row = city_df.sort_values("period_begin").iloc[-1]
+    city_name = clean_text(latest_row.get("city", "")) or clean_text(latest_row.get("city_name", ""))
+    state_code = clean_text(latest_row.get("state_code", "")).upper() or clean_text(latest_row.get("state_code_norm", "")).upper()
+    if not city_name or not state_code:
+        raise ValueError("City/state values are required to run the saved XGBoost model.")
+
+    forecasts: list[float] = []
+    next_period = pd.Timestamp(latest_row["period_begin"]) + pd.offsets.MonthBegin(1)
+
+    for _ in range(horizon_months):
+        feature_row = build_saved_xgboost_feature_row(
+            latest_row=latest_row,
+            city_name=city_name,
+            state_code=state_code,
+            period_begin=next_period,
+        )
+        prediction = float(pipeline.predict(pd.DataFrame([feature_row]))[0])
+        forecasts.append(prediction)
+        next_period = next_period + pd.offsets.MonthBegin(1)
+
+    return np.asarray(forecasts, dtype=float)
 
 
 def forecast_seasonal_naive(
