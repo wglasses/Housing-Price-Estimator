@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import time
 import multiprocessing as mp
 import queue
 import sys
@@ -22,6 +24,10 @@ ROOT = SCRIPT_DIR if (SCRIPT_DIR / "index.html").exists() else SCRIPT_DIR.parent
 DATA_DIR = ROOT / "data"
 DEFAULT_PORT = 8765
 PREDICTIONS_CSV = DATA_DIR / "redfine_monthly_predictions.csv"
+MONTHLY_DATA_CSV = DATA_DIR / "redfin_monthly_data.csv"
+CITY_REFERENCE_CSV = DATA_DIR / "us-cities-top-1k.csv"
+REDFIN_STATUS_CACHE_TTL_SECONDS = 30 * 60
+REDFIN_STATUS_CACHE: dict[str, object] = {"checked_at": 0.0, "latest_period": "", "error": "", "rows_scanned": 0}
 
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
@@ -35,6 +41,7 @@ class PredictionJob:
     property_type: str
     model_name: str
     horizon_months: int
+    target_months: list[str]
     process: mp.Process
     result_queue: mp.Queue
     status: str = "queued"
@@ -48,7 +55,7 @@ class JobRegistry:
         self._jobs: dict[str, PredictionJob] = {}
         self._lock = threading.Lock()
 
-    def create_or_get_active_job(self, city: str, state_code: str, property_type: str, model_name: str, horizon_months: int) -> tuple[PredictionJob, bool]:
+    def create_or_get_active_job(self, city: str, state_code: str, property_type: str, model_name: str, horizon_months: int, target_months: list[str] | None = None) -> tuple[PredictionJob, bool]:
         with self._lock:
             active_job = self._active_job_locked()
             if active_job:
@@ -66,6 +73,7 @@ class JobRegistry:
                     "property_type": property_type,
                     "model_name": model_name,
                     "horizon_months": horizon_months,
+                    "target_months": target_months or [],
                 },
                 daemon=True,
             )
@@ -76,6 +84,7 @@ class JobRegistry:
                 property_type=property_type,
                 model_name=model_name,
                 horizon_months=horizon_months,
+                target_months=target_months or [],
                 process=process,
                 result_queue=q,
                 status="running",
@@ -138,6 +147,133 @@ class JobRegistry:
 JOBS = JobRegistry()
 
 
+@dataclass
+class RedfinFetchJob:
+    job_id: str
+    process: mp.Process
+    result_queue: mp.Queue
+    status: str = "queued"
+    started_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    result: dict | None = None
+    progress: dict | None = None
+    error: str | None = None
+
+
+class RedfinFetchRegistry:
+    def __init__(self) -> None:
+        self._jobs: dict[str, RedfinFetchJob] = {}
+        self._lock = threading.Lock()
+
+    def create_or_get_active_job(self) -> tuple[RedfinFetchJob, bool]:
+        with self._lock:
+            active = self._active_job_locked()
+            if active:
+                return active, False
+
+            job_id = uuid.uuid4().hex
+            q: mp.Queue = mp.Queue()
+            process = mp.Process(
+                target=_redfin_fetch_worker,
+                kwargs={
+                    "result_queue": q,
+                    "data_path": str(MONTHLY_DATA_CSV),
+                    "city_reference_file": str(CITY_REFERENCE_CSV),
+                },
+                daemon=True,
+            )
+            job = RedfinFetchJob(job_id=job_id, process=process, result_queue=q, status="running")
+            self._jobs[job_id] = job
+            process.start()
+            return job, True
+
+    def get_job(self, job_id: str) -> RedfinFetchJob | None:
+        with self._lock:
+            job = self._jobs.get(job_id)
+        if job:
+            self._refresh_job(job)
+        return job
+
+    def get_active_job(self) -> RedfinFetchJob | None:
+        with self._lock:
+            return self._active_job_locked()
+
+    def cancel_job(self, job_id: str) -> RedfinFetchJob | None:
+        job = self.get_job(job_id)
+        if not job:
+            return None
+        if job.process.is_alive():
+            job.process.terminate()
+            job.process.join(timeout=2)
+        job.status = "canceled"
+        job.error = None
+        return job
+
+    def _active_job_locked(self) -> RedfinFetchJob | None:
+        for job in self._jobs.values():
+            self._refresh_job(job)
+            if job.status in {"queued", "running"}:
+                return job
+        return None
+
+    def _refresh_job(self, job: RedfinFetchJob) -> None:
+        try:
+            while True:
+                message = job.result_queue.get_nowait()
+                status = message.get("status")
+                if status == "completed":
+                    job.status = "completed"
+                    job.result = message.get("result")
+                    job.error = None
+                elif status == "progress":
+                    job.progress = message.get("progress") or {}
+                elif status == "failed":
+                    job.status = "failed"
+                    job.error = message.get("error") or "Redfin data fetch failed."
+        except queue.Empty:
+            pass
+
+        if job.status in {"queued", "running"} and not job.process.is_alive():
+            job.process.join(timeout=0.1)
+            if job.result is None and job.error is None:
+                job.status = "failed"
+                job.error = "Redfin data fetch process ended unexpectedly."
+
+
+REDFIN_FETCH_JOBS = RedfinFetchRegistry()
+
+
+def _redfin_fetch_worker(*, result_queue: mp.Queue, data_path: str, city_reference_file: str) -> None:
+    try:
+        from fetch_monthly_redfin_data import fetch_monthly_redfin_data
+
+        data = Path(data_path)
+        data.parent.mkdir(parents=True, exist_ok=True)
+        temp_path = data.with_suffix(".pending.csv")
+        if temp_path.exists():
+            temp_path.unlink()
+
+        def progress_callback(progress: dict[str, object]) -> None:
+            result_queue.put({"status": "progress", "progress": progress})
+
+        previous_latest = latest_period_from_csv(data)
+        result = fetch_monthly_redfin_data(
+            output_file=temp_path,
+            city_reference_file=city_reference_file,
+            progress_callback=progress_callback,
+            incremental_after=previous_latest or None,
+        )
+
+        temp_latest = latest_period_from_csv(temp_path) or str(result.get("latest_period", ""))
+        new_latest = merge_incremental_redfin_csv(existing_path=data, new_rows_path=temp_path)
+        result["previous_latest_period"] = previous_latest
+        result["latest_period"] = new_latest or previous_latest or temp_latest
+        result["newer_data_found"] = bool(temp_latest and (not previous_latest or temp_latest > previous_latest))
+        result["incremental_start_period"] = result.get("start_date", "")
+        result_queue.put({"status": "completed", "result": result})
+    except Exception as exc:  # noqa: BLE001
+        result_queue.put({"status": "failed", "error": str(exc)})
+
+
 def _prediction_worker(
     *,
     result_queue: mp.Queue,
@@ -147,6 +283,7 @@ def _prediction_worker(
     property_type: str,
     model_name: str,
     horizon_months: int,
+    target_months: list[str] | None = None,
 ) -> None:
     try:
         from housing_pricing_estimator import generate_city_predictions
@@ -159,6 +296,7 @@ def _prediction_worker(
             property_type=property_type or None,
             horizon_months=horizon_months,
             model_name=model_name,
+            target_months=target_months or None,
         )
         result_queue.put({"status": "completed", "result": result})
     except Exception as exc:  # noqa: BLE001
@@ -190,6 +328,15 @@ class Handler(SimpleHTTPRequestHandler):
         if parsed.path == "/api/predictions/city":
             self._handle_city_predictions(parsed)
             return
+        if parsed.path == "/api/redfin/status":
+            self._handle_redfin_status()
+            return
+        if parsed.path == "/api/redfin/fetch/active":
+            self._handle_active_redfin_fetch()
+            return
+        if parsed.path == "/api/redfin/fetch/job":
+            self._handle_redfin_fetch_job(parsed)
+            return
         super().do_GET()
 
     def do_POST(self) -> None:  # noqa: N802
@@ -199,6 +346,12 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if parsed.path == "/api/predictions/cancel":
             self._handle_cancel_prediction()
+            return
+        if parsed.path == "/api/redfin/fetch/start":
+            self._handle_start_redfin_fetch()
+            return
+        if parsed.path == "/api/redfin/fetch/cancel":
+            self._handle_cancel_redfin_fetch()
             return
         self.send_error(HTTPStatus.NOT_FOUND, "Unknown API endpoint")
 
@@ -259,17 +412,45 @@ class Handler(SimpleHTTPRequestHandler):
         )
 
     def _handle_generate_prediction(self) -> None:
+        if REDFIN_FETCH_JOBS.get_active_job():
+            self._send_json(HTTPStatus.CONFLICT, {"error": "Redfin data is currently being refreshed. Predictions are disabled until the refresh finishes."})
+            return
+
         payload = self._read_json_body()
         city = str(payload.get("city", "")).strip()
         state_code = str(payload.get("state_code", "")).strip().upper()
         property_type = str(payload.get("property_type", "Unknown")).strip() or "Unknown"
-        model_name = str(payload.get("model_name", "dlinear")).strip() or "dlinear"
-        horizon_months = int(payload.get("horizon_months", 1) or 1)
+        from housing_pricing_estimator import DEFAULT_MODEL_NAME
+        model_name = str(payload.get("model_name", DEFAULT_MODEL_NAME)).strip() or DEFAULT_MODEL_NAME
+        target_months = normalize_month_list(payload.get("target_months") or payload.get("prediction_months") or [])
+
+        try:
+            horizon_months = int(payload.get("horizon_months", 1) or 1)
+        except (TypeError, ValueError):
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "horizon_months must be a whole number from 1 to 12."})
+            return
+
         if not city or not state_code:
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": "city and state_code are required."})
             return
-        if horizon_months < 1:
-            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "horizon_months must be at least 1."})
+        if not target_months:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Select at least one forecast month."})
+            return
+        if len(target_months) > 12:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Select no more than 12 forecast months."})
+            return
+
+        latest_period = latest_period_from_csv(MONTHLY_DATA_CSV)
+        allowed_months = prediction_month_options_from_latest(latest_period, count=12)
+        invalid_months = [month for month in target_months if month not in allowed_months]
+        if invalid_months:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Prediction months must be in the next 12 months after the latest Redfin month.", "invalid_months": invalid_months})
+            return
+
+        if target_months:
+            horizon_months = max(month_distance(latest_period, month) for month in target_months)
+        if horizon_months < 1 or horizon_months > 12:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "horizon_months must be between 1 and 12."})
             return
 
         try:
@@ -280,8 +461,9 @@ class Handler(SimpleHTTPRequestHandler):
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
             return
 
-        if city_prediction_exists_local(PREDICTIONS_CSV, city=city, state_code=state_code, property_type=property_type):
-            self._send_json(HTTPStatus.CONFLICT, {"error": "A saved prediction already exists for this city. Remove it before generating another model."})
+        conflicts = existing_prediction_months_local(PREDICTIONS_CSV, city=city, state_code=state_code, property_type=property_type, prediction_dates=target_months)
+        if conflicts:
+            self._send_json(HTTPStatus.CONFLICT, {"error": "One or more selected months already have saved predictions.", "conflicting_months": conflicts})
             return
 
         job, created = JOBS.create_or_get_active_job(
@@ -290,6 +472,7 @@ class Handler(SimpleHTTPRequestHandler):
             property_type=property_type,
             model_name=model_name,
             horizon_months=horizon_months,
+            target_months=target_months,
         )
         self._send_json(HTTPStatus.ACCEPTED if created else HTTPStatus.OK, _serialize_job(job))
 
@@ -310,11 +493,72 @@ class Handler(SimpleHTTPRequestHandler):
         city = _required_query_value(query, "city")
         state_code = _required_query_value(query, "state_code")
         property_type = _single_query_value(query, "property_type")
+        prediction_date = _single_query_value(query, "prediction_date")
         if not city or not state_code:
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": "city and state_code are required."})
             return
-        removed = delete_predictions_local(PREDICTIONS_CSV, city=city, state_code=state_code, property_type=property_type)
+        removed = delete_predictions_local(PREDICTIONS_CSV, city=city, state_code=state_code, property_type=property_type, prediction_date=prediction_date)
         self._send_json(HTTPStatus.OK, {"removed": removed})
+
+    def _handle_redfin_status(self) -> None:
+        active = REDFIN_FETCH_JOBS.get_active_job()
+        local_latest = latest_period_from_csv(MONTHLY_DATA_CSV)
+        remote_status = redfin_latest_period_cached(force=False, allow_stale=bool(active))
+        redfin_latest = str(remote_status.get("latest_period", ""))
+        check_error = str(remote_status.get("error", ""))
+        has_newer = bool(redfin_latest and (not local_latest or redfin_latest > local_latest))
+        self._send_json(
+            HTTPStatus.OK,
+            {
+                "data_path": str(MONTHLY_DATA_CSV),
+                "city_reference_file": str(CITY_REFERENCE_CSV),
+                "latest_period": local_latest,
+                "local_latest_period": local_latest,
+                "redfin_latest_period": redfin_latest,
+                "has_newer_data": has_newer,
+                "up_to_date": bool(redfin_latest and local_latest and redfin_latest <= local_latest),
+                "check_error": check_error,
+                "checked_at": remote_status.get("checked_at", ""),
+                "rows_scanned": remote_status.get("rows_scanned", 0),
+                "prediction_month_options": prediction_month_options_from_latest(local_latest, count=12),
+                "active_job": _serialize_redfin_fetch_job(active) if active else None,
+            },
+        )
+
+    def _handle_active_redfin_fetch(self) -> None:
+        job = REDFIN_FETCH_JOBS.get_active_job()
+        self._send_json(HTTPStatus.OK, {"job": _serialize_redfin_fetch_job(job) if job else None})
+
+    def _handle_redfin_fetch_job(self, parsed) -> None:
+        query = parse_qs(parsed.query)
+        job_id = _required_query_value(query, "id")
+        if not job_id:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Job id is required."})
+            return
+        job = REDFIN_FETCH_JOBS.get_job(job_id)
+        if not job:
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": "Redfin fetch job not found."})
+            return
+        self._send_json(HTTPStatus.OK, _serialize_redfin_fetch_job(job))
+
+    def _handle_start_redfin_fetch(self) -> None:
+        if JOBS.get_active_job():
+            self._send_json(HTTPStatus.CONFLICT, {"error": "A prediction is currently running. Cancel or finish it before refreshing Redfin data."})
+            return
+        job, created = REDFIN_FETCH_JOBS.create_or_get_active_job()
+        self._send_json(HTTPStatus.ACCEPTED if created else HTTPStatus.OK, _serialize_redfin_fetch_job(job))
+
+    def _handle_cancel_redfin_fetch(self) -> None:
+        payload = self._read_json_body()
+        job_id = str(payload.get("id", "")).strip()
+        if not job_id:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Job id is required."})
+            return
+        job = REDFIN_FETCH_JOBS.cancel_job(job_id)
+        if not job:
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": "Redfin fetch job not found."})
+            return
+        self._send_json(HTTPStatus.OK, _serialize_redfin_fetch_job(job))
 
     def _read_json_body(self) -> dict:
         content_length = int(self.headers.get("Content-Length", "0") or 0)
@@ -345,11 +589,162 @@ def _serialize_job(job: PredictionJob) -> dict:
         "property_type": job.property_type,
         "model_name": job.model_name,
         "horizon_months": job.horizon_months,
+        "target_months": job.target_months,
         "status": job.status,
         "started_at": job.started_at,
         "result": job.result,
         "error": job.error,
     }
+
+
+def _serialize_redfin_fetch_job(job: RedfinFetchJob | None) -> dict | None:
+    if not job:
+        return None
+    return {
+        "job_id": job.job_id,
+        "status": job.status,
+        "started_at": job.started_at,
+        "progress": job.progress or {},
+        "result": job.result,
+        "error": job.error,
+    }
+
+
+def month_key(value: object) -> str:
+    if value is None:
+        return ""
+    text = str(value).strip()
+    if not text:
+        return ""
+    parsed = pd.to_datetime(text, errors="coerce")
+    if pd.isna(parsed):
+        return ""
+    return pd.Timestamp(parsed).to_period("M").to_timestamp().strftime("%Y-%m-%d")
+
+
+def add_months(month: str, offset: int) -> str:
+    if not month:
+        return ""
+    return (pd.Timestamp(month).to_period("M").to_timestamp() + pd.DateOffset(months=offset)).strftime("%Y-%m-%d")
+
+
+def month_distance(start_month: str, target_month: str) -> int:
+    start = pd.Timestamp(start_month).to_period("M")
+    target = pd.Timestamp(target_month).to_period("M")
+    return int((target - start).n)
+
+
+def normalize_month_list(values: object) -> list[str]:
+    if isinstance(values, str):
+        raw_values = [part.strip() for part in values.split(",")]
+    elif isinstance(values, list):
+        raw_values = values
+    else:
+        raw_values = []
+    return sorted({key for key in (month_key(value) for value in raw_values) if key})
+
+
+def latest_period_from_csv(path: str | Path) -> str:
+    csv_path = Path(path)
+    if not csv_path.exists() or csv_path.stat().st_size == 0:
+        return ""
+    try:
+        periods = pd.read_csv(csv_path, usecols=["period_begin"], dtype=str)
+    except Exception:  # noqa: BLE001
+        return ""
+    parsed = pd.to_datetime(periods["period_begin"], errors="coerce")
+    if parsed.notna().any():
+        return parsed.max().to_period("M").to_timestamp().strftime("%Y-%m-%d")
+    return ""
+
+
+def merge_incremental_redfin_csv(existing_path: str | Path, new_rows_path: str | Path) -> str:
+    """Merge newly fetched Redfin rows into the existing CSV without losing old data."""
+    existing = Path(existing_path)
+    new_rows = Path(new_rows_path)
+
+    frames: list[pd.DataFrame] = []
+    if existing.exists() and existing.stat().st_size > 0:
+        try:
+            frames.append(pd.read_csv(existing, dtype=str, low_memory=False))
+        except pd.errors.EmptyDataError:
+            pass
+
+    if new_rows.exists() and new_rows.stat().st_size > 0:
+        try:
+            incremental = pd.read_csv(new_rows, dtype=str, low_memory=False)
+            if not incremental.empty:
+                frames.append(incremental)
+        except pd.errors.EmptyDataError:
+            pass
+
+    if not frames:
+        return ""
+
+    merged = pd.concat(frames, ignore_index=True)
+    merged.columns = [str(col).strip().lower() for col in merged.columns]
+
+    dedupe_cols = [
+        col for col in ["period_begin", "period_end", "city", "state_code", "property_type", "region_type", "table_id"]
+        if col in merged.columns
+    ]
+    if dedupe_cols:
+        merged = merged.drop_duplicates(subset=dedupe_cols, keep="last")
+
+    sort_cols = [col for col in ["state_code", "city", "region", "period_begin"] if col in merged.columns]
+    if sort_cols:
+        merged = merged.sort_values(sort_cols, kind="stable").reset_index(drop=True)
+
+    existing.parent.mkdir(parents=True, exist_ok=True)
+    pending_output = existing.with_suffix(".merge.csv")
+    merged.to_csv(pending_output, index=False)
+    os.replace(pending_output, existing)
+
+    if new_rows.exists():
+        try:
+            new_rows.unlink()
+        except OSError:
+            pass
+
+    return latest_period_from_csv(existing)
+
+
+def prediction_month_options_from_latest(latest_period: str, count: int = 12) -> list[str]:
+    if not latest_period:
+        return []
+    return [add_months(latest_period, offset) for offset in range(1, count + 1)]
+
+
+def redfin_latest_period_cached(*, force: bool = False, allow_stale: bool = False) -> dict[str, object]:
+    now = time.time()
+    checked_at = float(REDFIN_STATUS_CACHE.get("checked_at") or 0.0)
+    has_cached = bool(REDFIN_STATUS_CACHE.get("latest_period") or REDFIN_STATUS_CACHE.get("error"))
+    cache_fresh = has_cached and (now - checked_at) < REDFIN_STATUS_CACHE_TTL_SECONDS
+
+    if allow_stale and has_cached:
+        return dict(REDFIN_STATUS_CACHE)
+    if cache_fresh and not force:
+        return dict(REDFIN_STATUS_CACHE)
+
+    try:
+        from fetch_monthly_redfin_data import check_latest_available_period
+
+        result = check_latest_available_period()
+        REDFIN_STATUS_CACHE.update({
+            "checked_at": now,
+            "latest_period": str(result.get("latest_period", "")),
+            "error": "",
+            "rows_scanned": int(result.get("rows_scanned") or 0),
+            "source_url": str(result.get("source_url", "")),
+        })
+    except Exception as exc:  # noqa: BLE001
+        REDFIN_STATUS_CACHE.update({
+            "checked_at": now,
+            "latest_period": str(REDFIN_STATUS_CACHE.get("latest_period", "")),
+            "error": str(exc),
+            "rows_scanned": int(REDFIN_STATUS_CACHE.get("rows_scanned") or 0),
+        })
+    return dict(REDFIN_STATUS_CACHE)
 
 
 
@@ -379,10 +774,10 @@ def _required_query_value(query: dict[str, list[str]], key: str) -> str:
 
 
 
-def city_prediction_exists_local(output_path: str | Path, city: str, state_code: str, property_type: str | None = None) -> bool:
+def existing_prediction_months_local(output_path: str | Path, city: str, state_code: str, property_type: str | None = None, prediction_dates: list[str] | None = None) -> list[str]:
     existing = read_prediction_csv_local(output_path)
     if existing.empty:
-        return False
+        return []
 
     city_key = city.strip().casefold()
     state_key = state_code.strip().upper()
@@ -394,7 +789,15 @@ def city_prediction_exists_local(output_path: str | Path, city: str, state_code:
     if property_type:
         mask &= existing["property_type"].astype(str).str.strip() == property_type.strip()
 
-    return bool(mask.any())
+    existing_months = sorted({month_key(value) for value in existing.loc[mask, "prediction_date"].tolist() if month_key(value)})
+    wanted = set(normalize_month_list(prediction_dates or []))
+    if wanted:
+        existing_months = [month for month in existing_months if month in wanted]
+    return existing_months
+
+
+def city_prediction_exists_local(output_path: str | Path, city: str, state_code: str, property_type: str | None = None) -> bool:
+    return bool(existing_prediction_months_local(output_path, city=city, state_code=state_code, property_type=property_type))
 
 
 def read_prediction_csv_local(output_path: str | Path) -> pd.DataFrame:
@@ -430,7 +833,7 @@ def write_prediction_csv_local(df: pd.DataFrame, output_path: str | Path) -> Pat
 
 
 
-def delete_predictions_local(output_path: str | Path, city: str, state_code: str, property_type: str | None = None) -> int:
+def delete_predictions_local(output_path: str | Path, city: str, state_code: str, property_type: str | None = None, prediction_date: str | None = None) -> int:
     existing = read_prediction_csv_local(output_path)
     if existing.empty:
         return 0
@@ -444,6 +847,8 @@ def delete_predictions_local(output_path: str | Path, city: str, state_code: str
     )
     if property_type:
         mask &= existing["property_type"].astype(str).str.strip() == property_type.strip()
+    if prediction_date:
+        mask &= existing["prediction_date"].map(month_key) == month_key(prediction_date)
 
     removed = int(mask.sum())
     if removed:

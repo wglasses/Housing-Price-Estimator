@@ -9,7 +9,7 @@ import pandas as pd
 REGION_TYPE = "city"  # options: national, state, county, city, zip_code, neighborhood
 PROPERTY_TYPE = "Single Family Residential"
 SEASONALLY_ADJUSTED = None
-START_DATE = "2016-05-01"            # example: "2020-01-01"
+START_DATE = "2013-01-01"            # example: "2020-01-01"
 END_DATE = None              # example: "2026-03-01"
 CHUNKSIZE = 100_000
 OUTPUT_FILE = "redfin_monthly_data.csv"
