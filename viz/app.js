@@ -115,6 +115,9 @@
   const cityPredictionValue = document.getElementById("cityPredictionValue");
   const cityPredictionGenerated = document.getElementById("cityPredictionGenerated");
   const cityPredictionYoy = document.getElementById("cityPredictionYoy");
+  const cityPredictionMonthList = document.getElementById("cityPredictionMonthList");
+  const cityPredictionListEmpty = document.getElementById("cityPredictionListEmpty");
+  const predictionMonthOptions = document.getElementById("predictionMonthOptions");
   const predictionModelSelect = document.getElementById("predictionModelSelect");
   const predictBtn = document.getElementById("predictBtn");
   const cancelPredictionBtn = document.getElementById("cancelPredictionBtn");
@@ -122,9 +125,14 @@
   const openPredictionModalBtn = document.getElementById("openPredictionModalBtn");
   const predictionModal = document.getElementById("predictionModal");
   const closePredictionModalBtn = document.getElementById("closePredictionModalBtn");
+  const fetchRedfinBtn = document.getElementById("fetchRedfinBtn");
+  const cancelRedfinFetchBtn = document.getElementById("cancelRedfinFetchBtn");
+  const redfinFetchStatus = document.getElementById("redfinFetchStatus");
+  const redfinFetchProgress = document.getElementById("redfinFetchProgress");
+  const redfinFetchProgressBar = document.getElementById("redfinFetchProgressBar");
   const slider = document.getElementById("period-slider");
   const readout = document.getElementById("period-readout");
-  let defaultModelName = "dlinear";
+  let defaultModelName = "hybrid_ensemble";
 
   const svg = d3.select("#map");
   const root = svg.append("g");
@@ -151,7 +159,10 @@
   let selectedCityContext = null;
   let activePredictionJob = null;
   let predictionPollTimer = null;
-  let isRemovingPrediction = false;
+  let activeRedfinFetchJob = null;
+  let redfinFetchPollTimer = null;
+  let deletingPredictionMonth = null;
+  let redfinDataStatus = { state: "checking", localLatest: "", redfinLatest: "", hasNewerData: false, upToDate: false, error: "" };
   const stateContextCache = new Map();
   let zoomBehavior = null;
   let currentTransform = d3.zoomIdentity;
@@ -171,12 +182,14 @@
     if (!slider || !store?.periods?.length) return;
     const maxIndex = Math.max(0, store.periods.length - 1);
     const selectedIndex = Math.max(0, Math.min(maxIndex, Number(slider.value) || 0));
-    const lastHistoricalIndex = Math.max(0, store.periods.indexOf(store.lastHistoricalPeriod));
+    const firstForecastIndex = store.periods.findIndex((period) => isForecastPeriod(period));
     const selectionPercent = maxIndex > 0 ? (selectedIndex / maxIndex) * 100 : 0;
-    const forecastStartPercent = maxIndex > 0 ? (lastHistoricalIndex / maxIndex) * 100 : 100;
+    const forecastStartPercent = maxIndex > 0 && firstForecastIndex >= 0
+      ? Math.max(0, Math.min(100, (firstForecastIndex / maxIndex) * 100))
+      : 100;
 
     let background = 'linear-gradient(90deg, #2563eb 0%, #2563eb 100%)';
-    if (store.predictionPeriods?.size) {
+    if (store.maxPredictionPeriod && firstForecastIndex >= 0) {
       background = `linear-gradient(90deg, #2563eb 0%, #2563eb ${forecastStartPercent}%, #16a34a ${forecastStartPercent}%, #16a34a 100%)`;
     }
 
@@ -312,6 +325,169 @@
     return cleanText(predictionModelSelect?.value).toLowerCase() || (modelOptions[0]?.key ?? defaultModelName);
   }
 
+  function predictionMonthOptionsFromStore() {
+    if (!store?.lastHistoricalPeriod) return [];
+    return Array.from({ length: 12 }, (_, index) => addMonthsToMonthKey(store.lastHistoricalPeriod, index + 1)).filter(Boolean);
+  }
+
+  function selectedPredictionMonths() {
+    if (!predictionMonthOptions) return [];
+    return Array.from(predictionMonthOptions.querySelectorAll('input[type="checkbox"]:checked'))
+      .map((input) => cleanText(input.value))
+      .filter(Boolean)
+      .sort(compareMonthKeys);
+  }
+
+  function selectedPredictionRangeLabel() {
+    const selected = selectedPredictionMonths();
+    if (!selected.length) return "selected forecast months";
+    if (selected.length === 1) return formatMonth(selected[0]);
+    return `${selected.length} selected months`;
+  }
+
+  function savedPredictionRangeLabel(metrics = []) {
+    const ordered = [...metrics].filter(Boolean).sort((a, b) => compareMonthKeys(a.period, b.period));
+    if (!ordered.length) return selectedPredictionRangeLabel();
+    const firstPeriod = ordered[0].period;
+    const lastPeriod = ordered[ordered.length - 1].period;
+    return ordered.length === 1 || firstPeriod === lastPeriod
+      ? formatMonth(firstPeriod)
+      : `${formatMonth(firstPeriod)} through ${formatMonth(lastPeriod)}`;
+  }
+
+  function setPredictionInputsDisabled(disabled) {
+    if (predictionModelSelect) predictionModelSelect.disabled = !!disabled;
+    if (predictionMonthOptions) {
+      predictionMonthOptions.querySelectorAll('input[type="checkbox"]').forEach((input) => {
+        input.disabled = !!disabled || input.dataset.alreadyPredicted === "true";
+      });
+    }
+  }
+
+  function savedPredictionRowsForContext(context) {
+    if (!context || !store?.savedPredictionRows) return [];
+    return store.savedPredictionRows
+      .filter((row) => row.stateCode === context.stateCode && row.cityKey === context.cityKey && row.propertyType === context.propertyType)
+      .sort((a, b) => compareMonthKeys(a.period, b.period));
+  }
+
+  function predictionRowToMetric(row) {
+    if (!row) return null;
+    return {
+      ...Object.fromEntries(METRIC_DEFS.map((def) => [def.key, NaN])),
+      median_sale_price: row.predictedPrice,
+      median_sale_price_yoy: row.yoy,
+      period: row.period,
+      propertyType: row.propertyType,
+      stateCode: row.stateCode,
+      stateName: stateNameFromCode(row.stateCode),
+      cityName: row.cityName,
+      cityKey: row.cityKey,
+      lastUpdated: row.generatedAt,
+      isPrediction: true,
+      modelName: row.modelName,
+      sourceLastPeriod: row.sourceLastPeriod,
+      isOverriddenByActual: row.isOverriddenByActual,
+    };
+  }
+
+  function renderPredictionMonthOptions(context) {
+    if (!predictionMonthOptions) return;
+    const previousSelected = new Set(selectedPredictionMonths());
+    predictionMonthOptions.innerHTML = "";
+    const options = predictionMonthOptionsFromStore();
+    const savedMonths = new Set(savedPredictionRowsForContext(context).map((row) => row.period));
+    let defaultChecked = false;
+
+    if (!options.length) {
+      const empty = document.createElement("div");
+      empty.className = "small";
+      empty.textContent = "No Redfin historical month is loaded yet.";
+      predictionMonthOptions.appendChild(empty);
+      return;
+    }
+
+    for (const period of options) {
+      const label = document.createElement("label");
+      label.className = "prediction-month-option";
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.value = period;
+      input.dataset.alreadyPredicted = savedMonths.has(period) ? "true" : "false";
+      input.disabled = savedMonths.has(period) || anyPredictionJobActive() || anyRedfinFetchActive();
+      if (previousSelected.has(period) && !input.disabled) {
+        input.checked = true;
+        defaultChecked = true;
+      } else if (!input.disabled && previousSelected.size === 0 && !defaultChecked) {
+        input.checked = true;
+        defaultChecked = true;
+      }
+      input.addEventListener("change", () => updatePredictionPanel());
+      const copy = document.createElement("span");
+      copy.textContent = savedMonths.has(period) ? `${formatMonth(period)} — already saved` : formatMonth(period);
+      label.appendChild(input);
+      label.appendChild(copy);
+      predictionMonthOptions.appendChild(label);
+    }
+  }
+
+  function renderPredictionMonthList(metrics = [], emptyMessage = "No saved predictions yet.") {
+    if (!cityPredictionMonthList) return;
+    cityPredictionMonthList.innerHTML = "";
+    const ordered = [...metrics].filter(Boolean).sort((a, b) => compareMonthKeys(a.period, b.period));
+
+    if (cityPredictionListEmpty) {
+      cityPredictionListEmpty.textContent = emptyMessage;
+      cityPredictionListEmpty.hidden = ordered.length > 0;
+    }
+
+    cityPredictionMonthList.hidden = ordered.length === 0;
+    if (!ordered.length) return;
+
+    for (const metric of ordered) {
+      const row = document.createElement("div");
+      row.className = `prediction-month-row${metric.isOverriddenByActual ? " prediction-month-row-overridden" : ""}`;
+      const modelText = metric.modelName ? modelLabel(metric.modelName) : modelLabel(selectedModelName());
+      const generatedText = metric.lastUpdated ? `Generated ${formatTimestamp(metric.lastUpdated)}` : "";
+      row.innerHTML = `
+        <div class="prediction-month-row-main">
+          <div class="prediction-month-row-title">${formatMonth(metric.period)}</div>
+          <div class="prediction-month-row-sub">${modelText} • ${formatSignedPercent(metric.median_sale_price_yoy)} YoY</div>
+          ${metric.isOverriddenByActual ? `<div class="prediction-month-row-sub prediction-month-row-generated">Actual Redfin data is now available, so this prediction is kept here but not plotted.</div>` : ""}
+          ${generatedText ? `<div class="prediction-month-row-sub prediction-month-row-generated">${generatedText}</div>` : ""}
+        </div>
+        <div class="prediction-month-row-side">
+          <div class="prediction-month-row-price">${formatMetricValue(METRIC_DEFS[0], metric.median_sale_price)}</div>
+          <button class="prediction-month-delete-btn" type="button" data-period="${metric.period}" ${deletingPredictionMonth === metric.period ? "disabled" : ""}>${deletingPredictionMonth === metric.period ? "Deleting…" : "Delete"}</button>
+        </div>
+      `;
+      const deleteBtn = row.querySelector(".prediction-month-delete-btn");
+      if (deleteBtn) {
+        deleteBtn.addEventListener("click", () => { void removePredictionMonthForSelectedCity(metric.period); });
+      }
+      cityPredictionMonthList.appendChild(row);
+    }
+  }
+
+  function updatePredictionResultFields(predictionMetric, predictionMetrics = []) {
+    if (cityPredictionModel) {
+      cityPredictionModel.textContent = predictionMetric?.modelName ? modelLabel(predictionMetric.modelName) : modelLabel(selectedModelName());
+    }
+    if (cityPredictionTargetMonth) {
+      cityPredictionTargetMonth.textContent = predictionMetrics.length ? savedPredictionRangeLabel(predictionMetrics) : "Next 12 forecast months";
+    }
+    if (cityPredictionValue) {
+      cityPredictionValue.textContent = predictionMetric ? formatMetricValue(METRIC_DEFS[0], predictionMetric.median_sale_price) : "—";
+    }
+    if (cityPredictionYoy) {
+      cityPredictionYoy.textContent = predictionMetric ? formatSignedPercent(predictionMetric.median_sale_price_yoy) : "—";
+    }
+    if (cityPredictionGenerated) {
+      cityPredictionGenerated.textContent = predictionMetric ? formatTimestamp(predictionMetric.lastUpdated) : "—";
+    }
+    renderPredictionMonthList(predictionMetrics);
+  }
+
   function formatTimestamp(value) {
     const text = cleanText(value);
     if (!text) return "—";
@@ -424,8 +600,15 @@
     return monthFormatter.format(new Date(`${monthIso}T12:00:00Z`));
   }
 
+  function isForecastPeriod(period) {
+    const selected = cleanText(period);
+    if (!selected || !store?.lastHistoricalPeriod || !store?.maxPredictionPeriod) return false;
+    return compareMonthKeys(selected, store.lastHistoricalPeriod) > 0
+      && compareMonthKeys(selected, store.maxPredictionPeriod) <= 0;
+  }
+
   function isPredictionPeriod(period) {
-    return !!store?.predictionPeriods?.has(period);
+    return !!store?.predictionPeriods?.has(period) || isForecastPeriod(period);
   }
 
   function currentPeriodIsPrediction() {
@@ -654,6 +837,7 @@
       cityMetrics,
       cityMetricsByStatePeriod,
       stateMetrics,
+      savedPredictionRows: [],
       globalMin,
       globalMax,
     };
@@ -677,6 +861,7 @@
     }
 
     built.predictionPeriods = new Set();
+    built.maxPredictionPeriod = null;
     built.lastHistoricalPeriod = built.periods[built.periods.length - 1] ?? null;
     built.defaultPeriodIndex = Math.max(0, built.periods.length - 1);
 
@@ -736,6 +921,31 @@
     }
   }
 
+  function compareMonthKeys(a, b) {
+    const left = cleanText(a);
+    const right = cleanText(b);
+    if (!left && !right) return 0;
+    if (!left) return -1;
+    if (!right) return 1;
+    return left.localeCompare(right);
+  }
+
+  function fillForecastTimelineThroughFarthestPrediction(storeRef, periodSet) {
+    const predictionPeriods = Array.from(storeRef.predictionPeriods ?? []).sort(compareMonthKeys);
+    const farthestPredictionPeriod = predictionPeriods[predictionPeriods.length - 1] ?? null;
+    storeRef.maxPredictionPeriod = farthestPredictionPeriod;
+
+    if (!storeRef.lastHistoricalPeriod || !farthestPredictionPeriod) return;
+
+    let cursor = addMonthsToMonthKey(storeRef.lastHistoricalPeriod, 1);
+    let guard = 0;
+    while (cursor && compareMonthKeys(cursor, farthestPredictionPeriod) <= 0 && guard < 120) {
+      periodSet.add(cursor);
+      cursor = addMonthsToMonthKey(cursor, 1);
+      guard += 1;
+    }
+  }
+
   function mergePredictionRowsIntoStore(storeRef, rows, cityReferenceRef) {
     const emptyMetricValues = Object.fromEntries(METRIC_DEFS.map((def) => [def.key, NaN]));
     const propertyTypeFallback = storeRef.propertyTypes[0] || "Unknown";
@@ -746,6 +956,8 @@
       if (aPeriod !== bPeriod) return aPeriod.localeCompare(bPeriod);
       return `${cleanText(a.state_code)}|${cleanText(a.city)}`.localeCompare(`${cleanText(b.state_code)}|${cleanText(b.city)}`);
     });
+
+    storeRef.savedPredictionRows = [];
 
     for (const row of sortedRows) {
       const period = monthKeyFromDate(row.prediction_date || row.period_begin || row.period_end);
@@ -763,6 +975,8 @@
         storeRef.propertyTypes.sort((a, b) => a.localeCompare(b));
       }
 
+      const metricStoreKey = metricKey(propertyType, period, stateCode, cityRef.key);
+      const historicalMetric = storeRef.cityMetrics.get(metricStoreKey) ?? null;
       const priorYearPeriod = addMonthsToMonthKey(period, -12);
       const priorYearMetric = priorYearPeriod
         ? storeRef.cityMetrics.get(metricKey(propertyType, priorYearPeriod, stateCode, cityRef.key))
@@ -770,6 +984,28 @@
       const yoy = Number.isFinite(priorYearMetric?.median_sale_price) && priorYearMetric.median_sale_price !== 0
         ? (price / priorYearMetric.median_sale_price) - 1
         : NaN;
+
+      const sourceLastPeriod = monthKeyFromDate(row.source_last_period || row.history_through);
+      const isOverriddenByActual = !!historicalMetric || (storeRef.lastHistoricalPeriod && compareMonthKeys(period, storeRef.lastHistoricalPeriod) <= 0);
+      const savedPrediction = {
+        period,
+        propertyType,
+        stateCode,
+        stateName: stateNameFromCode(stateCode),
+        cityName: cityRef.cityName,
+        cityKey: cityRef.key,
+        predictedPrice: price,
+        yoy,
+        modelName: cleanText(row.model_name || row.model || row.model_used) || "DLinear",
+        generatedAt: cleanText(row.generated_at || row.last_updated),
+        sourceLastPeriod,
+        isOverriddenByActual,
+      };
+      storeRef.savedPredictionRows.push(savedPrediction);
+
+      if (isOverriddenByActual) {
+        continue;
+      }
 
       const metric = {
         ...emptyMetricValues,
@@ -781,13 +1017,12 @@
         stateName: stateNameFromCode(stateCode),
         cityName: cityRef.cityName,
         cityKey: cityRef.key,
-        lastUpdated: cleanText(row.generated_at || row.last_updated),
+        lastUpdated: savedPrediction.generatedAt,
         isPrediction: true,
-        modelName: cleanText(row.model_name || row.model || row.model_used) || "DLinear",
-        sourceLastPeriod: monthKeyFromDate(row.source_last_period || row.history_through),
+        modelName: savedPrediction.modelName,
+        sourceLastPeriod,
       };
 
-      const metricStoreKey = metricKey(propertyType, period, stateCode, cityRef.key);
       storeRef.cityMetrics.set(metricStoreKey, metric);
       const stateBucketKey = stateMetricKey(propertyType, period, stateCode);
       if (!storeRef.cityMetricsByStatePeriod.has(stateBucketKey)) {
@@ -808,7 +1043,8 @@
       storeRef.globalMax = Math.max(storeRef.globalMax, price);
     }
 
-    storeRef.periods = Array.from(periodSet).sort();
+    fillForecastTimelineThroughFarthestPrediction(storeRef, periodSet);
+    storeRef.periods = Array.from(periodSet).sort(compareMonthKeys);
     if (!Number.isFinite(storeRef.globalMin) || !Number.isFinite(storeRef.globalMax) || storeRef.globalMin === storeRef.globalMax) {
       storeRef.globalMin = 0;
       storeRef.globalMax = 1;
@@ -1154,13 +1390,15 @@
     cityDetailGrid.appendChild(buildDetailSection("Market conditions", marketConditionRows));
   }
 
-  function cityPredictionMetricForContext(context) {
-    if (!context || !store) return null;
-    const forecastPeriods = store.periods.filter((period) => isPredictionPeriod(period));
-    const metrics = forecastPeriods
-      .map((period) => store.cityMetrics.get(metricKey(context.propertyType, period, context.stateCode, context.cityKey)))
+  function cityPredictionMetricsForContext(context) {
+    return savedPredictionRowsForContext(context)
+      .map(predictionRowToMetric)
       .filter(Boolean)
-      .sort((a, b) => a.period.localeCompare(b.period));
+      .sort((a, b) => compareMonthKeys(a.period, b.period));
+  }
+
+  function cityPredictionMetricForContext(context) {
+    const metrics = cityPredictionMetricsForContext(context);
     if (!metrics.length) return null;
     const nextPeriod = nextPredictionPeriod();
     return metrics.find((metric) => metric.period === nextPeriod) ?? metrics[0] ?? null;
@@ -1180,6 +1418,10 @@
     return !!activePredictionJob;
   }
 
+  function anyRedfinFetchActive() {
+    return !!activeRedfinFetchJob;
+  }
+
   function normalizeActivePredictionJob(job) {
     if (!job?.job_id) return null;
     return {
@@ -1189,6 +1431,8 @@
       stateCode: cleanText(job.state_code).toUpperCase(),
       propertyType: cleanText(job.property_type) || "Unknown",
       modelName: cleanText(job.model_name || job.modelName || job.result?.prediction?.model_name) || "dlinear",
+      horizonMonths: Math.max(1, Math.min(12, Number.parseInt(job.horizon_months ?? job.horizonMonths ?? 1, 10) || 1)),
+      targetMonths: Array.isArray(job.target_months) ? job.target_months.map((value) => cleanText(value)).filter(Boolean) : [],
       status: cleanText(job.status) || "running",
       error: cleanText(job.error),
       startedAt: cleanText(job.started_at),
@@ -1197,7 +1441,8 @@
 
   function activeJobSummary() {
     if (!activePredictionJob) return "";
-    return `${activePredictionJob.city}, ${activePredictionJob.stateCode} (${modelLabel(activePredictionJob.modelName)})`;
+    const months = activePredictionJob.targetMonths?.length || activePredictionJob.horizonMonths || 1;
+    return `${activePredictionJob.city}, ${activePredictionJob.stateCode} (${modelLabel(activePredictionJob.modelName)}, ${months} ${months === 1 ? "month" : "months"})`;
   }
 
   async function syncActivePredictionJobFromServer() {
@@ -1245,19 +1490,20 @@
 
   function updatePredictionPanel() {
     updatePredictionModalTrigger();
-    if (removePredictionBtn) removePredictionBtn.classList.remove("loading");
     if (cityPredictionStatus) cityPredictionStatus.classList.remove("loading");
     if (!cityPredictionEmpty || !cityPredictionSelected) return;
 
     if (!selectedCityContext) {
       cityPredictionEmpty.hidden = false;
       cityPredictionSelected.hidden = true;
-      if (predictionModelSelect) predictionModelSelect.disabled = true;
+      renderPredictionMonthOptions(null);
+      setPredictionInputsDisabled(true);
       if (cityPredictionStatus) {
-        cityPredictionStatus.textContent = "Select a city to generate a next-month prediction.";
+        cityPredictionStatus.textContent = "Select a city to generate predictions for any of the next 12 months.";
         cityPredictionStatus.classList.remove("loading");
       }
       if (cityPredictionResult) cityPredictionResult.hidden = true;
+      renderPredictionMonthList([], "Select a city to view saved predictions.");
       setPredictionActionVisibility({ predict: false, cancel: false, remove: false });
       return;
     }
@@ -1265,95 +1511,68 @@
     cityPredictionEmpty.hidden = true;
     cityPredictionSelected.hidden = false;
     const context = selectedCityContext;
-    const predictionMetric = cityPredictionMetricForContext(context);
-    const targetPeriod = predictionMetric?.period ?? nextPredictionPeriod();
-    const targetLabel = targetPeriod ? formatPeriodLabel(targetPeriod) : "Next month";
+    const predictionMetrics = cityPredictionMetricsForContext(context);
+    const predictionMetric = predictionMetrics[0] ?? null;
+    renderPredictionMonthOptions(context);
+    updatePredictionResultFields(predictionMetric, predictionMetrics);
 
-    if (cityPredictionTargetMonth) cityPredictionTargetMonth.textContent = targetLabel;
-    if (cityPredictionModel) cityPredictionModel.textContent = predictionMetric?.modelName ? modelLabel(predictionMetric.modelName) : modelLabel(selectedModelName());
-
-    if (activeJobMatchesContext(context)) {
-      if (predictionModelSelect) predictionModelSelect.disabled = true;
+    if (anyRedfinFetchActive()) {
+      setPredictionInputsDisabled(true);
       if (cityPredictionStatus) {
-        const activeModel = modelLabel(activePredictionJob?.modelName || selectedModelName());
-        const isFinalizing = cleanText(activePredictionJob?.status).toLowerCase() === "finalizing";
-        cityPredictionStatus.textContent = isFinalizing
-          ? `Finalizing ${activeModel} prediction for ${targetLabel}…`
-          : `Generating a ${activeModel} prediction for ${targetLabel}…`;
+        cityPredictionStatus.textContent = "Redfin data is being refreshed. Predictions are disabled until the refresh finishes.";
         cityPredictionStatus.classList.add("loading");
       }
       if (cityPredictionResult) cityPredictionResult.hidden = !predictionMetric;
-      if (predictionMetric) {
-        if (cityPredictionValue) cityPredictionValue.textContent = formatMetricValue(METRIC_DEFS[0], predictionMetric.median_sale_price);
-        if (cityPredictionYoy) cityPredictionYoy.textContent = formatSignedPercent(predictionMetric.median_sale_price_yoy);
-        if (cityPredictionGenerated) cityPredictionGenerated.textContent = formatTimestamp(predictionMetric.lastUpdated);
+      setPredictionActionVisibility({ predict: false, cancel: false, remove: false });
+      return;
+    }
+
+    if (activeJobMatchesContext(context)) {
+      setPredictionInputsDisabled(true);
+      if (cityPredictionStatus) {
+        const activeModel = modelLabel(activePredictionJob?.modelName || selectedModelName());
+        const isFinalizing = cleanText(activePredictionJob?.status).toLowerCase() === "finalizing";
+        const activeMonths = activePredictionJob?.targetMonths?.length
+          ? activePredictionJob.targetMonths.map(formatMonth).join(", ")
+          : selectedPredictionRangeLabel();
+        cityPredictionStatus.textContent = isFinalizing
+          ? `Finalizing ${activeModel} prediction for ${activeMonths}…`
+          : `Generating a ${activeModel} prediction for ${activeMonths}…`;
+        cityPredictionStatus.classList.add("loading");
       }
+      if (cityPredictionResult) cityPredictionResult.hidden = !predictionMetric;
       setPredictionActionVisibility({ predict: false, cancel: true, remove: false });
       return;
     }
 
-    if (isRemovingPrediction) {
-      if (predictionModelSelect) predictionModelSelect.disabled = true;
+    if (deletingPredictionMonth) {
+      setPredictionInputsDisabled(true);
       if (cityPredictionStatus) {
-        const removingModel = modelLabel(predictionMetric?.modelName || selectedModelName());
-        cityPredictionStatus.textContent = `Removing ${removingModel} prediction for ${targetLabel}…`;
+        cityPredictionStatus.textContent = `Deleting prediction for ${formatMonth(deletingPredictionMonth)}…`;
         cityPredictionStatus.classList.add("loading");
       }
       if (cityPredictionResult) cityPredictionResult.hidden = !predictionMetric;
-      if (predictionMetric) {
-        if (cityPredictionModel) cityPredictionModel.textContent = modelLabel(predictionMetric.modelName);
-        if (cityPredictionValue) cityPredictionValue.textContent = formatMetricValue(METRIC_DEFS[0], predictionMetric.median_sale_price);
-        if (cityPredictionYoy) cityPredictionYoy.textContent = formatSignedPercent(predictionMetric.median_sale_price_yoy);
-        if (cityPredictionGenerated) cityPredictionGenerated.textContent = formatTimestamp(predictionMetric.lastUpdated);
-      }
-      setPredictionActionVisibility({ predict: false, cancel: false, remove: true });
+      setPredictionActionVisibility({ predict: false, cancel: false, remove: false });
       return;
     }
-
-    if (cityPredictionStatus) cityPredictionStatus.classList.remove("loading");
 
     if (anyPredictionJobActive()) {
-      if (predictionModelSelect) predictionModelSelect.disabled = true;
+      setPredictionInputsDisabled(true);
       if (cityPredictionStatus) cityPredictionStatus.textContent = `Another prediction is already running for ${activeJobSummary()}. Only one prediction can run at a time.`;
       if (cityPredictionResult) cityPredictionResult.hidden = !predictionMetric;
-      if (predictionMetric) {
-        if (cityPredictionModel) cityPredictionModel.textContent = modelLabel(predictionMetric.modelName);
-        if (cityPredictionValue) cityPredictionValue.textContent = formatMetricValue(METRIC_DEFS[0], predictionMetric.median_sale_price);
-        if (cityPredictionYoy) cityPredictionYoy.textContent = formatSignedPercent(predictionMetric.median_sale_price_yoy);
-        if (cityPredictionGenerated) cityPredictionGenerated.textContent = formatTimestamp(predictionMetric.lastUpdated);
-        setPredictionActionVisibility({ predict: false, cancel: false, remove: true });
-      } else {
-        if (cityPredictionGenerated) cityPredictionGenerated.textContent = "—";
-        if (cityPredictionYoy) cityPredictionYoy.textContent = "—";
-        if (cityPredictionValue) cityPredictionValue.textContent = "—";
-        setPredictionActionVisibility({ predict: false, cancel: false, remove: false });
-      }
+      setPredictionActionVisibility({ predict: false, cancel: false, remove: false });
       return;
     }
 
-    if (predictionMetric) {
-      if (predictionModelSelect) {
-        predictionModelSelect.value = cleanText(predictionMetric.modelName).toLowerCase().replace(/-/g, "_").replace(/\s+/g, "_") || defaultModelName;
-        predictionModelSelect.disabled = true;
-      }
-      if (cityPredictionStatus) cityPredictionStatus.textContent = `Saved ${modelLabel(predictionMetric.modelName)} prediction. Remove it to try another model.`;
-      if (cityPredictionResult) cityPredictionResult.hidden = false;
-      if (cityPredictionModel) cityPredictionModel.textContent = modelLabel(predictionMetric.modelName);
-      if (cityPredictionValue) cityPredictionValue.textContent = formatMetricValue(METRIC_DEFS[0], predictionMetric.median_sale_price);
-      if (cityPredictionYoy) cityPredictionYoy.textContent = formatSignedPercent(predictionMetric.median_sale_price_yoy);
-      if (cityPredictionGenerated) cityPredictionGenerated.textContent = formatTimestamp(predictionMetric.lastUpdated);
-      setPredictionActionVisibility({ predict: false, cancel: false, remove: true });
-      return;
+    const selectedMonths = selectedPredictionMonths();
+    setPredictionInputsDisabled(false);
+    if (cityPredictionStatus) {
+      cityPredictionStatus.textContent = selectedMonths.length
+        ? `Ready to generate ${selectedMonths.length} ${selectedMonths.length === 1 ? "prediction" : "predictions"} using ${modelLabel(selectedModelName())}.`
+        : "Select at least one available forecast month.";
     }
-
-    if (predictionModelSelect) predictionModelSelect.disabled = false;
-    if (cityPredictionStatus) cityPredictionStatus.textContent = `No saved prediction yet for ${targetLabel}.`;
-    if (cityPredictionResult) cityPredictionResult.hidden = true;
-    if (cityPredictionModel) cityPredictionModel.textContent = modelLabel(selectedModelName());
-    if (cityPredictionValue) cityPredictionValue.textContent = "—";
-    if (cityPredictionYoy) cityPredictionYoy.textContent = "—";
-    if (cityPredictionGenerated) cityPredictionGenerated.textContent = "—";
-    setPredictionActionVisibility({ predict: true, cancel: false, remove: false });
+    if (cityPredictionResult) cityPredictionResult.hidden = !predictionMetric;
+    setPredictionActionVisibility({ predict: selectedMonths.length > 0, cancel: false, remove: false });
   }
 
   async function apiJson(url, options = {}) {
@@ -1472,6 +1691,17 @@
     if (!selectedCityContext) return;
     clearError();
     const context = { ...selectedCityContext };
+    const targetMonths = selectedPredictionMonths();
+
+    if (!targetMonths.length) {
+      updatePredictionPanel();
+      return;
+    }
+
+    if (anyRedfinFetchActive()) {
+      updatePredictionPanel();
+      return;
+    }
 
     if (anyPredictionJobActive() && !activeJobMatchesContext(context)) {
       updatePredictionPanel();
@@ -1479,13 +1709,21 @@
     }
 
     try {
+      const horizonMonths = Math.max(...targetMonths.map((month) => {
+        const start = store?.lastHistoricalPeriod;
+        if (!start) return 1;
+        const startDate = new Date(`${start}T12:00:00Z`);
+        const targetDate = new Date(`${month}T12:00:00Z`);
+        return ((targetDate.getUTCFullYear() - startDate.getUTCFullYear()) * 12) + (targetDate.getUTCMonth() - startDate.getUTCMonth());
+      }));
       const payload = await apiJson("./api/predictions/generate", {
         method: "POST",
         body: JSON.stringify({
           city: context.cityName,
           state_code: context.stateCode,
           property_type: context.propertyType,
-          horizon_months: 1,
+          horizon_months: Math.max(1, Math.min(12, horizonMonths)),
+          target_months: targetMonths,
           model_name: selectedModelName(),
         }),
       });
@@ -1516,25 +1754,245 @@
     }
   }
 
-  async function removePredictionForSelectedCity() {
-    if (!selectedCityContext) return;
+  function normalizeActiveRedfinFetchJob(job) {
+    if (!job?.job_id) return null;
+    return {
+      id: job.job_id,
+      status: cleanText(job.status) || "running",
+      startedAt: cleanText(job.started_at),
+      progress: job.progress || {},
+      result: job.result || null,
+      error: cleanText(job.error),
+    };
+  }
+
+  function redfinStatusText() {
+    if (activeRedfinFetchJob) {
+      const progress = activeRedfinFetchJob.progress || {};
+      const citiesFetched = Number(progress.cities_fetched);
+      const cityTargetCount = Number(progress.city_target_count);
+      const percent = Number(progress.city_fetch_percent);
+      const startDate = cleanText(progress.start_date);
+      const rowsKept = Number(progress.rows_kept);
+      const percentText = Number.isFinite(percent) ? `${fmtNumber.format(percent)}%` : "";
+      const dateText = startDate ? ` since ${formatMonth(startDate)}` : "";
+
+      if (Number.isFinite(citiesFetched) && Number.isFinite(cityTargetCount) && cityTargetCount > 0) {
+        const keptText = Number.isFinite(rowsKept) && rowsKept > 0 ? ` • ${fmtInteger.format(rowsKept)} new rows kept` : "";
+        return `Fetching missing Redfin data${dateText}… ${fmtInteger.format(citiesFetched)} of ${fmtInteger.format(cityTargetCount)} cities matched${percentText ? ` (${percentText})` : ""}${keptText}.`;
+      }
+
+      return `Fetching missing Redfin data${dateText}… Current map data remains available.`;
+    }
+
+    if (redfinDataStatus.state === "checking") {
+      return "Checking Redfin data freshness…";
+    }
+
+    if (redfinDataStatus.error) {
+      const local = redfinDataStatus.localLatest ? formatMonth(redfinDataStatus.localLatest) : "unknown";
+      return `Could not verify Redfin freshness. Current map data: ${local}.`;
+    }
+
+    const local = redfinDataStatus.localLatest ? formatMonth(redfinDataStatus.localLatest) : "none loaded";
+    const remote = redfinDataStatus.redfinLatest ? formatMonth(redfinDataStatus.redfinLatest) : "unknown";
+    if (redfinDataStatus.hasNewerData) {
+      return `New Redfin data is available through ${remote}. Current map data: ${local}.`;
+    }
+    if (redfinDataStatus.upToDate) {
+      return `Map data is up to date through ${local}.`;
+    }
+    return `Current map data: ${local}. Latest Redfin month: ${remote}.`;
+  }
+
+  function updateRedfinFetchControls() {
+    const active = anyRedfinFetchActive();
+    const canFetch = !!redfinDataStatus.hasNewerData || active;
+
+    if (fetchRedfinBtn) {
+      fetchRedfinBtn.hidden = !canFetch;
+      fetchRedfinBtn.disabled = active;
+      fetchRedfinBtn.classList.toggle("loading", active);
+      fetchRedfinBtn.textContent = active ? "Fetching Redfin data…" : "Fetch latest Redfin data";
+    }
+    if (cancelRedfinFetchBtn) {
+      cancelRedfinFetchBtn.hidden = !active;
+      cancelRedfinFetchBtn.disabled = !active;
+    }
+    if (redfinFetchStatus) {
+      redfinFetchStatus.textContent = redfinStatusText();
+      redfinFetchStatus.classList.toggle("up-to-date", !active && !!redfinDataStatus.upToDate);
+      redfinFetchStatus.classList.toggle("has-update", !active && !!redfinDataStatus.hasNewerData);
+    }
+    if (redfinFetchProgress) {
+      redfinFetchProgress.hidden = !active;
+    }
+    if (redfinFetchProgressBar) {
+      const progress = activeRedfinFetchJob?.progress || {};
+      const percent = Number(progress.city_fetch_percent);
+      const hasPercent = active && Number.isFinite(percent) && percent >= 0;
+      redfinFetchProgressBar.classList.toggle("indeterminate", active && !hasPercent);
+      redfinFetchProgressBar.style.width = hasPercent ? `${Math.max(2, Math.min(100, percent))}%` : "";
+    }
+    updatePredictionPanel();
+  }
+
+  function stopRedfinFetchPolling() {
+    if (redfinFetchPollTimer) {
+      clearTimeout(redfinFetchPollTimer);
+      redfinFetchPollTimer = null;
+    }
+  }
+
+  async function syncRedfinStatus() {
+    redfinDataStatus = { ...redfinDataStatus, state: "checking" };
+    updateRedfinFetchControls();
+    try {
+      const payload = await apiJson("./api/redfin/status");
+      activeRedfinFetchJob = normalizeActiveRedfinFetchJob(payload?.active_job);
+      redfinDataStatus = {
+        state: "checked",
+        localLatest: cleanText(payload?.local_latest_period || payload?.latest_period),
+        redfinLatest: cleanText(payload?.redfin_latest_period),
+        hasNewerData: !!payload?.has_newer_data,
+        upToDate: !!payload?.up_to_date,
+        error: cleanText(payload?.check_error),
+      };
+      updateRedfinFetchControls();
+      if (activeRedfinFetchJob?.id) {
+        void pollRedfinFetchJob(activeRedfinFetchJob.id);
+      }
+    } catch (err) {
+      redfinDataStatus = { ...redfinDataStatus, state: "error", error: err?.message ?? String(err) };
+      updateRedfinFetchControls();
+    }
+  }
+
+  async function syncActiveRedfinFetchJobFromServer() {
+    try {
+      const payload = await apiJson("./api/redfin/fetch/active");
+      activeRedfinFetchJob = normalizeActiveRedfinFetchJob(payload?.job);
+      updateRedfinFetchControls();
+      if (activeRedfinFetchJob?.id) {
+        void pollRedfinFetchJob(activeRedfinFetchJob.id);
+      }
+    } catch (err) {
+      activeRedfinFetchJob = null;
+      updateRedfinFetchControls();
+      showError(err?.message ?? String(err));
+    }
+  }
+
+  async function pollRedfinFetchJob(jobId) {
+    stopRedfinFetchPolling();
+
+    const tick = async () => {
+      if (!activeRedfinFetchJob || activeRedfinFetchJob.id !== jobId) return;
+
+      try {
+        const payload = await apiJson(`./api/redfin/fetch/job?id=${encodeURIComponent(jobId)}`);
+        if (payload.status === "queued" || payload.status === "running") {
+          activeRedfinFetchJob = normalizeActiveRedfinFetchJob(payload);
+          redfinFetchPollTimer = window.setTimeout(tick, 1200);
+          updateRedfinFetchControls();
+          return;
+        }
+
+        stopRedfinFetchPolling();
+
+        if (payload.status === "completed") {
+          activeRedfinFetchJob = null;
+          const preferredPeriod = currentPeriod();
+          await reloadStorePreservingView({ preferredPeriod });
+          const result = payload.result || {};
+          const latest = cleanText(result.latest_period);
+          const previous = cleanText(result.previous_latest_period);
+          const newer = !!result.newer_data_found;
+          redfinDataStatus = {
+            state: "checked",
+            localLatest: latest || previous || redfinDataStatus.localLatest,
+            redfinLatest: latest || redfinDataStatus.redfinLatest,
+            hasNewerData: false,
+            upToDate: true,
+            error: "",
+          };
+          updateRedfinFetchControls();
+          setStatus(newer
+            ? `Redfin data refreshed. Latest month is now ${latest ? formatMonth(latest) : "updated"}.`
+            : `Redfin refresh completed. No newer month was found${previous ? ` beyond ${formatMonth(previous)}` : ""}.`);
+          return;
+        }
+
+        activeRedfinFetchJob = null;
+        updateRedfinFetchControls();
+
+        if (payload.status === "canceled") {
+          setStatus("Redfin data refresh canceled. Existing data is still being used.");
+          return;
+        }
+
+        throw new Error(payload.error || "Redfin data refresh failed.");
+      } catch (err) {
+        activeRedfinFetchJob = null;
+        stopRedfinFetchPolling();
+        updateRedfinFetchControls();
+        showError(err?.message ?? String(err));
+      }
+    };
+
+    await tick();
+  }
+
+  async function startRedfinFetch() {
+    clearError();
+    try {
+      const payload = await apiJson("./api/redfin/fetch/start", { method: "POST", body: JSON.stringify({}) });
+      activeRedfinFetchJob = normalizeActiveRedfinFetchJob(payload);
+      updateRedfinFetchControls();
+      if (activeRedfinFetchJob?.id) {
+        setStatus("Fetching only missing Redfin months in the background. Current map data remains available.", { loading: true });
+        await pollRedfinFetchJob(activeRedfinFetchJob.id);
+      }
+    } catch (err) {
+      await syncActiveRedfinFetchJobFromServer();
+      showError(err?.message ?? String(err));
+    }
+  }
+
+  async function cancelActiveRedfinFetch() {
+    if (!activeRedfinFetchJob?.id) return;
+    try {
+      await apiJson("./api/redfin/fetch/cancel", {
+        method: "POST",
+        body: JSON.stringify({ id: activeRedfinFetchJob.id }),
+      });
+      activeRedfinFetchJob = null;
+      stopRedfinFetchPolling();
+      updateRedfinFetchControls();
+      setStatus("Redfin data refresh canceled. Existing data is still being used.");
+    } catch (err) {
+      await syncActiveRedfinFetchJobFromServer();
+      showError(err?.message ?? String(err));
+    }
+  }
+
+  async function removePredictionMonthForSelectedCity(predictionMonth) {
+    if (!selectedCityContext || !predictionMonth) return;
     try {
       const context = { ...selectedCityContext };
-      const preferredPeriod = currentPeriodIsPrediction() ? store?.lastHistoricalPeriod : currentPeriod();
-      isRemovingPrediction = true;
-      if (removePredictionBtn) removePredictionBtn.disabled = true;
+      const preferredPeriod = currentPeriodIsPrediction() && currentPeriod() === predictionMonth ? store?.lastHistoricalPeriod : currentPeriod();
+      deletingPredictionMonth = predictionMonth;
       updatePredictionPanel();
       setStatus("Loading map and housing data…", { loading: true });
-      await apiJson(`./api/predictions?city=${encodeURIComponent(context.cityName)}&state_code=${encodeURIComponent(context.stateCode)}&property_type=${encodeURIComponent(context.propertyType)}`, {
+      await apiJson(`./api/predictions?city=${encodeURIComponent(context.cityName)}&state_code=${encodeURIComponent(context.stateCode)}&property_type=${encodeURIComponent(context.propertyType)}&prediction_date=${encodeURIComponent(predictionMonth)}`, {
         method: "DELETE",
       });
       await reloadStorePreservingView({ preferredPeriod });
-      setStatus(`Removed saved prediction for ${context.cityName}, ${context.stateCode}.`);
+      setStatus(`Removed saved prediction for ${context.cityName}, ${context.stateCode} in ${formatMonth(predictionMonth)}.`);
     } catch (err) {
       showError(err?.message ?? String(err));
     } finally {
-      isRemovingPrediction = false;
-      if (removePredictionBtn) removePredictionBtn.disabled = false;
+      deletingPredictionMonth = null;
       updatePredictionPanel();
     }
   }
@@ -1984,8 +2442,9 @@
       });
       resetBtn.addEventListener("click", resetView);
       if (predictBtn) predictBtn.addEventListener("click", () => { void startPredictionForSelectedCity(); });
+      if (fetchRedfinBtn) fetchRedfinBtn.addEventListener("click", () => { void startRedfinFetch(); });
+      if (cancelRedfinFetchBtn) cancelRedfinFetchBtn.addEventListener("click", () => { void cancelActiveRedfinFetch(); });
       if (cancelPredictionBtn) cancelPredictionBtn.addEventListener("click", () => { void cancelActivePrediction(); });
-      if (removePredictionBtn) removePredictionBtn.addEventListener("click", () => { void removePredictionForSelectedCity(); });
       if (predictionModelSelect) predictionModelSelect.addEventListener("change", () => updatePredictionPanel());
       if (openPredictionModalBtn) openPredictionModalBtn.addEventListener("click", openPredictionModal);
       if (closePredictionModalBtn) closePredictionModalBtn.addEventListener("click", closePredictionModal);
@@ -2006,6 +2465,7 @@
 
       await syncActivePredictionJobFromServer();
       await renderAll();
+      void syncRedfinStatus();
     } catch (error) {
       console.error(error);
       setStatus("Map failed to load.");
