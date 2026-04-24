@@ -33,8 +33,6 @@
       </aside>
 
       <main class="center-column">
-        
-
         <section class="card map-card" aria-labelledby="map-title">
           <div class="toolbar">
             <div class="toolbar-copy">
@@ -47,7 +45,7 @@
             <div class="map-yoy-legend" role="note" aria-label="Year-over-year color guide">
               <div class="map-yoy-legend-bar"></div>
               <div class="map-yoy-legend-labels">
-                <span>−10%</span>
+                <span>-10%</span>
                 <span>0%</span>
                 <span>+10%</span>
               </div>
@@ -55,12 +53,12 @@
 
             <div id="mapTip" class="map-tip" role="note">
               <div class="map-tip-copy">Tip: hold <strong>Ctrl</strong> and scroll to zoom further, then drag to pan.</div>
-              <button id="mapTipClose" class="map-tip-close" type="button" aria-label="Dismiss zoom tip">×</button>
+              <button id="mapTipClose" class="map-tip-close" type="button" aria-label="Dismiss zoom tip">x</button>
             </div>
             <button id="resetBtn" class="floating-reset" type="button" hidden>Reset view</button>
 
             <svg id="map" viewBox="0 0 975 610" aria-label="Map of the United States"></svg>
-            <div id="status" class="status loading">Loading map and housing data…</div>
+            <div id="status" class="status loading">Loading map and housing data...</div>
           </div>
         </section>
 
@@ -74,12 +72,12 @@
           <div class="controls detached-controls">
             <div class="control-block timeline-block timeline-block-full">
               <div class="timeline-head">
-                <div id="period-readout" class="period-readout">—</div>
+                <div id="period-readout" class="period-readout">-</div>
               </div>
               <input type="range" id="period-slider" min="0" max="0" value="0" aria-label="Month timeline" />
               <div class="timeline-bounds" aria-hidden="true">
-                <span id="period-start-label">—</span>
-                <span id="period-end-label">—</span>
+                <span id="period-start-label">-</span>
+                <span id="period-end-label">-</span>
               </div>
             </div>
           </div>
@@ -98,7 +96,7 @@
 
             <div id="cityDetailSelected" class="city-detail-selected" hidden>
               <div class="city-summary">
-                <div class="value" id="cityName">—</div>
+                <div class="value" id="cityName">-</div>
                 <div id="citySummaryMeta" class="small city-summary-meta" hidden></div>
               </div>
 
@@ -127,7 +125,7 @@
         <div class="panel-head compact-head">
           <h2 id="predictionModalTitle">City prediction</h2>
         </div>
-        <button id="closePredictionModalBtn" class="modal-close-btn" type="button" aria-label="Close prediction modal">×</button>
+        <button id="closePredictionModalBtn" class="modal-close-btn" type="button" aria-label="Close prediction modal">x</button>
       </div>
 
       <div class="info city-prediction-wrap">
@@ -135,41 +133,46 @@
 
         <div id="cityPredictionSelected" hidden>
           <div class="prediction-model-picker">
-            <label for="predictionModelSelect">Prediction model</label>
-            <select id="predictionModelSelect" aria-label="Prediction model" disabled>
-              <option value="">Loading models…</option>
-            </select>
+            <label>Prediction models</label>
+            <div id="predictionModelOptions" class="prediction-model-options" aria-label="Prediction models">
+              <div class="small">Loading models...</div>
+            </div>
           </div>
 
           <div id="cityPredictionStatus" class="prediction-status">No prediction saved yet.</div>
 
-          <div id="cityPredictionResult" class="detail-table prediction-detail-table" hidden>
-            <div class="detail-row">
-              <div class="detail-row-label">Model</div>
-              <div id="cityPredictionModel" class="detail-row-value">—</div>
+          <div id="cityPredictionResult" class="prediction-compare-wrap" hidden>
+            <div class="detail-table prediction-detail-table">
+              <div class="detail-row">
+                <div class="detail-row-label">Target month</div>
+                <div id="cityPredictionTargetMonth" class="detail-row-value">-</div>
+              </div>
             </div>
-            <div class="detail-row">
-              <div class="detail-row-label">Target month</div>
-              <div id="cityPredictionTargetMonth" class="detail-row-value">—</div>
-            </div>
-            <div class="detail-row">
-              <div class="detail-row-label">Predicted median sale price</div>
-              <div id="cityPredictionValue" class="detail-row-value">—</div>
-            </div>
-            <div class="detail-row">
-              <div class="detail-row-label">Predicted median sale price YoY</div>
-              <div id="cityPredictionYoy" class="detail-row-value">—</div>
-            </div>
-            <div class="detail-row">
-              <div class="detail-row-label">Generated</div>
-              <div id="cityPredictionGenerated" class="detail-row-value">—</div>
+
+            <div class="prediction-compare-table-wrap">
+              <table class="prediction-compare-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Model</th>
+                    <th scope="col">Predicted price</th>
+                    <th scope="col">Predicted YoY</th>
+                    <th scope="col">Generated</th>
+                    <th scope="col">Action</th>
+                  </tr>
+                </thead>
+                <tbody id="cityPredictionComparisonBody">
+                  <tr>
+                    <td colspan="5" class="small">No saved predictions yet.</td>
+                  </tr>
+                </tbody>
+              </table>
             </div>
           </div>
 
           <div class="prediction-actions">
-            <button id="predictBtn" type="button">Predict next month</button>
+            <button id="predictBtn" type="button">Predict selected models</button>
             <button id="cancelPredictionBtn" type="button" hidden>Cancel</button>
-            <button id="removePredictionBtn" type="button" hidden>Remove prediction</button>
+            <button id="removePredictionBtn" type="button" hidden>Remove selected predictions</button>
           </div>
         </div>
       </div>

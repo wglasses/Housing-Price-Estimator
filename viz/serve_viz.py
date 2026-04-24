@@ -33,12 +33,14 @@ class PredictionJob:
     city: str
     state_code: str
     property_type: str
-    model_name: str
+    model_names: list[str]
     horizon_months: int
     process: mp.Process
     result_queue: mp.Queue
     status: str = "queued"
     started_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    completed_models: list[str] = field(default_factory=list)
+    current_model_name: str = ""
     result: dict | None = None
     error: str | None = None
 
@@ -48,7 +50,14 @@ class JobRegistry:
         self._jobs: dict[str, PredictionJob] = {}
         self._lock = threading.Lock()
 
-    def create_or_get_active_job(self, city: str, state_code: str, property_type: str, model_name: str, horizon_months: int) -> tuple[PredictionJob, bool]:
+    def create_or_get_active_job(
+        self,
+        city: str,
+        state_code: str,
+        property_type: str,
+        model_names: list[str],
+        horizon_months: int,
+    ) -> tuple[PredictionJob, bool]:
         with self._lock:
             active_job = self._active_job_locked()
             if active_job:
@@ -64,7 +73,7 @@ class JobRegistry:
                     "city": city,
                     "state_code": state_code,
                     "property_type": property_type,
-                    "model_name": model_name,
+                    "model_names": model_names,
                     "horizon_months": horizon_months,
                 },
                 daemon=True,
@@ -74,11 +83,12 @@ class JobRegistry:
                 city=city,
                 state_code=state_code,
                 property_type=property_type,
-                model_name=model_name,
+                model_names=list(model_names),
                 horizon_months=horizon_months,
                 process=process,
                 result_queue=q,
                 status="running",
+                current_model_name=model_names[0] if model_names else "",
             )
             self._jobs[job_id] = job
             process.start()
@@ -118,6 +128,13 @@ class JobRegistry:
             while True:
                 message = job.result_queue.get_nowait()
                 status = message.get("status")
+                if status == "progress":
+                    current_model_name = str(message.get("current_model_name", "")).strip()
+                    if current_model_name:
+                        job.current_model_name = current_model_name
+                    completed = message.get("completed_models")
+                    if isinstance(completed, list):
+                        job.completed_models = [str(model).strip() for model in completed if str(model).strip()]
                 if status == "completed":
                     job.status = "completed"
                     job.result = message.get("result")
@@ -145,21 +162,47 @@ def _prediction_worker(
     city: str,
     state_code: str,
     property_type: str,
-    model_name: str,
+    model_names: list[str],
     horizon_months: int,
 ) -> None:
     try:
-        from housing_pricing_estimator import generate_city_predictions
+        from housing_pricing_estimator import generate_city_predictions, normalize_model_name
 
-        result = generate_city_predictions(
-            input_path=None,
-            output_path=output_path,
-            city=city,
-            state_code=state_code,
-            property_type=property_type or None,
-            horizon_months=horizon_months,
-            model_name=model_name,
-        )
+        completed_models: list[str] = []
+        normalized_models = [normalize_model_name(model_name) for model_name in model_names]
+        predictions: list[dict[str, object]] = []
+        metadata: list[dict[str, object]] = []
+        saved_to = output_path
+
+        for model_name in normalized_models:
+            result_queue.put(
+                {
+                    "status": "progress",
+                    "current_model_name": model_name,
+                    "completed_models": completed_models,
+                }
+            )
+            result = generate_city_predictions(
+                input_path=None,
+                output_path=output_path,
+                city=city,
+                state_code=state_code,
+                property_type=property_type or None,
+                horizon_months=horizon_months,
+                model_name=model_name,
+            )
+            saved_to = str(result.get("saved_to", saved_to))
+            predictions.append(result.get("prediction", {}))
+            metadata.append(result.get("metadata", {}))
+            completed_models.append(model_name)
+
+        result = {
+            "saved_to": saved_to,
+            "prediction_count": len(predictions),
+            "model_count": len(normalized_models),
+            "predictions": predictions,
+            "metadata": metadata,
+        }
         result_queue.put({"status": "completed", "result": result})
     except Exception as exc:  # noqa: BLE001
         result_queue.put({"status": "failed", "error": str(exc)})
@@ -263,7 +306,12 @@ class Handler(SimpleHTTPRequestHandler):
         city = str(payload.get("city", "")).strip()
         state_code = str(payload.get("state_code", "")).strip().upper()
         property_type = str(payload.get("property_type", "Unknown")).strip() or "Unknown"
-        model_name = str(payload.get("model_name", "dlinear")).strip() or "dlinear"
+        incoming_model_names = payload.get("model_names")
+        if isinstance(incoming_model_names, list):
+            raw_model_names = [str(model_name).strip() for model_name in incoming_model_names if str(model_name).strip()]
+        else:
+            model_name = str(payload.get("model_name", "dlinear")).strip() or "dlinear"
+            raw_model_names = [model_name]
         horizon_months = int(payload.get("horizon_months", 1) or 1)
         if not city or not state_code:
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": "city and state_code are required."})
@@ -271,24 +319,30 @@ class Handler(SimpleHTTPRequestHandler):
         if horizon_months < 1:
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": "horizon_months must be at least 1."})
             return
+        if not raw_model_names:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "At least one model_name is required."})
+            return
 
         try:
             from housing_pricing_estimator import normalize_model_name
 
-            model_name = normalize_model_name(model_name)
+            seen: set[str] = set()
+            model_names = []
+            for model_name in raw_model_names:
+                normalized = normalize_model_name(model_name)
+                if normalized in seen:
+                    continue
+                seen.add(normalized)
+                model_names.append(normalized)
         except Exception as exc:  # noqa: BLE001
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
-            return
-
-        if city_prediction_exists_local(PREDICTIONS_CSV, city=city, state_code=state_code, property_type=property_type):
-            self._send_json(HTTPStatus.CONFLICT, {"error": "A saved prediction already exists for this city. Remove it before generating another model."})
             return
 
         job, created = JOBS.create_or_get_active_job(
             city=city,
             state_code=state_code,
             property_type=property_type,
-            model_name=model_name,
+            model_names=model_names,
             horizon_months=horizon_months,
         )
         self._send_json(HTTPStatus.ACCEPTED if created else HTTPStatus.OK, _serialize_job(job))
@@ -310,10 +364,17 @@ class Handler(SimpleHTTPRequestHandler):
         city = _required_query_value(query, "city")
         state_code = _required_query_value(query, "state_code")
         property_type = _single_query_value(query, "property_type")
+        model_names = query.get("model_name") or query.get("model_names")
         if not city or not state_code:
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": "city and state_code are required."})
             return
-        removed = delete_predictions_local(PREDICTIONS_CSV, city=city, state_code=state_code, property_type=property_type)
+        removed = delete_predictions_local(
+            PREDICTIONS_CSV,
+            city=city,
+            state_code=state_code,
+            property_type=property_type,
+            model_names=model_names,
+        )
         self._send_json(HTTPStatus.OK, {"removed": removed})
 
     def _read_json_body(self) -> dict:
@@ -343,7 +404,9 @@ def _serialize_job(job: PredictionJob) -> dict:
         "city": job.city,
         "state_code": job.state_code,
         "property_type": job.property_type,
-        "model_name": job.model_name,
+        "model_name": job.current_model_name or (job.model_names[0] if job.model_names else ""),
+        "model_names": job.model_names,
+        "completed_models": job.completed_models,
         "horizon_months": job.horizon_months,
         "status": job.status,
         "started_at": job.started_at,
@@ -379,24 +442,6 @@ def _required_query_value(query: dict[str, list[str]], key: str) -> str:
 
 
 
-def city_prediction_exists_local(output_path: str | Path, city: str, state_code: str, property_type: str | None = None) -> bool:
-    existing = read_prediction_csv_local(output_path)
-    if existing.empty:
-        return False
-
-    city_key = city.strip().casefold()
-    state_key = state_code.strip().upper()
-    mask = (
-        existing["city"].astype(str).str.strip().str.casefold() == city_key
-    ) & (
-        existing["state_code"].astype(str).str.strip().str.upper() == state_key
-    )
-    if property_type:
-        mask &= existing["property_type"].astype(str).str.strip() == property_type.strip()
-
-    return bool(mask.any())
-
-
 def read_prediction_csv_local(output_path: str | Path) -> pd.DataFrame:
     output = Path(output_path)
     if not output.exists() or output.stat().st_size == 0:
@@ -430,7 +475,13 @@ def write_prediction_csv_local(df: pd.DataFrame, output_path: str | Path) -> Pat
 
 
 
-def delete_predictions_local(output_path: str | Path, city: str, state_code: str, property_type: str | None = None) -> int:
+def delete_predictions_local(
+    output_path: str | Path,
+    city: str,
+    state_code: str,
+    property_type: str | None = None,
+    model_names: list[str] | None = None,
+) -> int:
     existing = read_prediction_csv_local(output_path)
     if existing.empty:
         return 0
@@ -444,6 +495,10 @@ def delete_predictions_local(output_path: str | Path, city: str, state_code: str
     )
     if property_type:
         mask &= existing["property_type"].astype(str).str.strip() == property_type.strip()
+    if model_names:
+        mask &= existing["model_name"].astype(str).str.strip().str.lower().isin(
+            [str(model_name).strip().lower() for model_name in model_names if str(model_name).strip()]
+        )
 
     removed = int(mask.sum())
     if removed:

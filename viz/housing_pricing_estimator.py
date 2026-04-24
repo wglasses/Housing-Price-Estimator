@@ -677,34 +677,42 @@ def upsert_predictions(output_path: str | Path, predictions_df: pd.DataFrame) ->
     if existing.empty:
         return write_prediction_csv(predictions_df, output_path)
 
-    keys_to_replace = predictions_df[["city", "state_code", "property_type"]].drop_duplicates()
+    keys_to_replace = predictions_df[["city", "state_code", "property_type", "model_name"]].drop_duplicates()
 
     if not existing.empty:
         existing["_city_key"] = existing["city"].astype(str).str.strip().str.casefold()
         existing["_state_key"] = existing["state_code"].astype(str).str.strip().str.upper()
         existing["_property_key"] = existing["property_type"].astype(str).str.strip()
+        existing["_model_key"] = existing["model_name"].astype(str).str.strip().str.lower()
 
         replace_keys = {
             (
                 clean_text(row["city"]).casefold(),
                 clean_text(row["state_code"]).upper(),
                 clean_text(row["property_type"]),
+                clean_text(row["model_name"]).lower(),
             )
             for _, row in keys_to_replace.iterrows()
         }
         existing = existing[
             ~existing.apply(
-                lambda row: (row["_city_key"], row["_state_key"], row["_property_key"]) in replace_keys,
+                lambda row: (row["_city_key"], row["_state_key"], row["_property_key"], row["_model_key"]) in replace_keys,
                 axis=1,
             )
         ].copy()
-        existing = existing.drop(columns=["_city_key", "_state_key", "_property_key"], errors="ignore")
+        existing = existing.drop(columns=["_city_key", "_state_key", "_property_key", "_model_key"], errors="ignore")
 
     combined = pd.concat([existing, predictions_df], ignore_index=True)
     return write_prediction_csv(combined, output_path)
 
 
-def delete_predictions(output_path: str | Path, city: str, state_code: str, property_type: str | None = None) -> int:
+def delete_predictions(
+    output_path: str | Path,
+    city: str,
+    state_code: str,
+    property_type: str | None = None,
+    model_names: Iterable[str] | None = None,
+) -> int:
     existing = read_prediction_csv(output_path)
     if existing.empty:
         return 0
@@ -719,6 +727,13 @@ def delete_predictions(output_path: str | Path, city: str, state_code: str, prop
     if property_type:
         property_key = clean_text(property_type)
         mask &= existing["property_type"].astype(str).str.strip() == property_key
+    normalized_models = {
+        normalize_model_name(model_name)
+        for model_name in (model_names or [])
+        if clean_text(model_name)
+    }
+    if normalized_models:
+        mask &= existing["model_name"].astype(str).str.strip().str.lower().isin(normalized_models)
 
     removed = int(mask.sum())
     if removed:
@@ -748,6 +763,48 @@ def generate_city_predictions(
             key: (value.item() if hasattr(value, "item") else value)
             for key, value in first_prediction.items()
         },
+        "metadata": metadata,
+    }
+
+
+def generate_city_predictions_for_models(
+    input_path: str | Path | None,
+    output_path: str | Path,
+    city: str,
+    state_code: str,
+    property_type: str | None = None,
+    horizon_months: int = DEFAULT_HORIZON_MONTHS,
+    model_names: Iterable[str] | None = None,
+) -> dict[str, object]:
+    resolved_model_names = [
+        normalize_model_name(model_name)
+        for model_name in (model_names or [DEFAULT_MODEL_NAME])
+        if clean_text(model_name)
+    ]
+    if not resolved_model_names:
+        resolved_model_names = [DEFAULT_MODEL_NAME]
+
+    results: list[dict[str, object]] = []
+    for model_name in resolved_model_names:
+        result = generate_city_predictions(
+            input_path=input_path,
+            output_path=output_path,
+            city=city,
+            state_code=state_code,
+            property_type=property_type,
+            horizon_months=horizon_months,
+            model_name=model_name,
+        )
+        results.append(result)
+
+    saved_to = str(results[-1]["saved_to"])
+    predictions = [result["prediction"] for result in results]
+    metadata = [result["metadata"] for result in results]
+    return {
+        "saved_to": saved_to,
+        "prediction_count": sum(int(result["prediction_count"]) for result in results),
+        "model_count": len(results),
+        "predictions": predictions,
         "metadata": metadata,
     }
 
