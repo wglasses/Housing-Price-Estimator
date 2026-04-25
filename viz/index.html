@@ -33,6 +33,8 @@
       </aside>
 
       <main class="center-column">
+        
+
         <section class="card map-card" aria-labelledby="map-title">
           <div class="toolbar">
             <div class="toolbar-copy">
@@ -55,7 +57,7 @@
             <div class="map-yoy-legend" role="note" aria-label="Year-over-year color guide">
               <div class="map-yoy-legend-bar"></div>
               <div class="map-yoy-legend-labels">
-                <span>-10%</span>
+                <span>−10%</span>
                 <span>0%</span>
                 <span>+10%</span>
               </div>
@@ -63,12 +65,12 @@
 
             <div id="mapTip" class="map-tip" role="note">
               <div class="map-tip-copy">Tip: hold <strong>Ctrl</strong> and scroll to zoom further, then drag to pan.</div>
-              <button id="mapTipClose" class="map-tip-close" type="button" aria-label="Dismiss zoom tip">x</button>
+              <button id="mapTipClose" class="map-tip-close" type="button" aria-label="Dismiss zoom tip">×</button>
             </div>
             <button id="resetBtn" class="floating-reset" type="button" hidden>Reset view</button>
 
             <svg id="map" viewBox="0 0 975 610" aria-label="Map of the United States"></svg>
-            <div id="status" class="status loading">Loading map and housing data...</div>
+            <div id="status" class="status loading">Loading map and housing data…</div>
           </div>
         </section>
 
@@ -82,12 +84,12 @@
           <div class="controls detached-controls">
             <div class="control-block timeline-block timeline-block-full">
               <div class="timeline-head">
-                <div id="period-readout" class="period-readout">-</div>
+                <div id="period-readout" class="period-readout">—</div>
               </div>
               <input type="range" id="period-slider" min="0" max="0" value="0" aria-label="Month timeline" />
               <div class="timeline-bounds" aria-hidden="true">
-                <span id="period-start-label">-</span>
-                <span id="period-end-label">-</span>
+                <span id="period-start-label">—</span>
+                <span id="period-end-label">—</span>
               </div>
             </div>
           </div>
@@ -106,7 +108,7 @@
 
             <div id="cityDetailSelected" class="city-detail-selected" hidden>
               <div class="city-summary">
-                <div class="value" id="cityName">-</div>
+                <div class="value" id="cityName">—</div>
                 <div id="citySummaryMeta" class="small city-summary-meta" hidden></div>
               </div>
 
@@ -135,7 +137,7 @@
         <div class="panel-head compact-head">
           <h2 id="predictionModalTitle">Manage predictions</h2>
         </div>
-        <button id="closePredictionModalBtn" class="modal-close-btn" type="button" aria-label="Close prediction modal">x</button>
+        <button id="closePredictionModalBtn" class="modal-close-btn" type="button" aria-label="Close prediction modal">×</button>
       </div>
 
       <div class="info city-prediction-wrap">

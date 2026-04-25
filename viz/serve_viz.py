@@ -565,9 +565,6 @@ class Handler(SimpleHTTPRequestHandler):
         if horizon_months < 1 or horizon_months > 12:
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": "horizon_months must be between 1 and 12."})
             return
-        if not raw_model_names:
-            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "At least one model_name is required."})
-            return
 
         try:
             from housing_pricing_estimator import normalize_model_name
