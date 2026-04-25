@@ -1,0 +1,24 @@
+city,state_code,property_type,prediction_date,predicted_median_sale_price,model_name,is_prediction,source_last_period,generated_at
+Auburn,AL,Single Family Residential,2026-03-01,463850.75,dlinear,True,2026-02-01,2026-04-10 04:22:59 UTC
+Dothan,AL,Single Family Residential,2026-03-01,247468.12,hybrid_ensemble,True,2026-02-01,2026-04-24 01:59:03 UTC
+Dothan,AL,Single Family Residential,2026-05-01,246263.89,hybrid_ensemble,True,2026-02-01,2026-04-24 01:59:03 UTC
+Dothan,AL,Single Family Residential,2026-07-01,247886.85,hybrid_ensemble,True,2026-02-01,2026-04-24 01:59:03 UTC
+Florence,AL,Single Family Residential,2026-03-01,242706.48,hybrid_ensemble,True,2026-02-01,2026-04-24 00:21:21 UTC
+Hoover,AL,Single Family Residential,2026-03-01,490329.78,dlinear,True,2026-02-01,2026-04-10 04:00:12 UTC
+Mobile,AL,Single Family Residential,2026-03-01,213000.0,seasonal_naive,True,2026-02-01,2026-04-24 01:20:56 UTC
+Mobile,AL,Single Family Residential,2026-04-01,249950.0,seasonal_naive,True,2026-02-01,2026-04-24 01:20:56 UTC
+Mobile,AL,Single Family Residential,2026-05-01,215000.0,seasonal_naive,True,2026-02-01,2026-04-24 01:20:56 UTC
+Mobile,AL,Single Family Residential,2026-06-01,218000.0,seasonal_naive,True,2026-02-01,2026-04-24 01:20:56 UTC
+Mobile,AL,Single Family Residential,2026-07-01,223000.0,seasonal_naive,True,2026-02-01,2026-04-24 01:20:56 UTC
+Mobile,AL,Single Family Residential,2026-08-01,232500.0,seasonal_naive,True,2026-02-01,2026-04-24 01:20:56 UTC
+Montgomery,AL,Single Family Residential,2026-03-01,196079.89,dlinear,True,2026-02-01,2026-04-10 03:58:43 UTC
+Tuscaloosa,AL,Single Family Residential,2026-03-01,337179.09,dlinear,True,2026-02-01,2026-04-10 23:16:12 UTC
+Miami Beach,FL,Single Family Residential,2026-03-01,3590642.5,DLinear,True,2026-02-01,2026-04-05 04:49:26 UTC
+Atlanta,GA,Single Family Residential,2026-03-01,474379.91,dlinear,True,2026-02-01,2026-04-09 23:57:38 UTC
+Biloxi,MS,Single Family Residential,2026-03-01,273813.78,DLinear,True,2026-02-01,2026-04-05 04:47:10 UTC
+Las Cruces,NM,Single Family Residential,2026-03-01,318083.53,DLinear,True,2026-02-01,2026-04-06 02:13:32 UTC
+New York,NY,Single Family Residential,2026-03-01,822056.56,DLinear,True,2026-02-01,2026-04-05 04:46:02 UTC
+Abilene,TX,Single Family Residential,2026-03-01,244992.14,DLinear,True,2026-02-01,2026-04-05 04:48:43 UTC
+Cedar Park,TX,Single Family Residential,2026-03-01,510998.18,random_forest,True,2026-02-01,2026-04-11 06:15:07 UTC
+San Angelo,TX,Single Family Residential,2026-03-01,264377.16,DLinear,True,2026-02-01,2026-04-05 04:41:32 UTC
+Cheyenne,WY,Single Family Residential,2026-03-01,389519.19,DLinear,True,2026-02-01,2026-04-05 05:13:23 UTC

@@ -1,0 +1,8 @@
+.venv/
+AGENTS.md
+src/random_forest_classifier.pkl
+src/top_1000_cities_prices.csv
+src/xgboost_regressor.pkl
+/viz/__pycache__
+/src
+viz/data/redfine_monthly_predictions.csv
