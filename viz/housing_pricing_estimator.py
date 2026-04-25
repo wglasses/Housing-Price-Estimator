@@ -1182,7 +1182,6 @@ def generate_city_predictions(
     }
 
 
-
 def generate_city_predictions_for_models(
     input_path: str | Path | None,
     output_path: str | Path,
