@@ -1,4 +1,4 @@
-![Website overview](images/overview.png)
+![Website overview](images/overview.jpg)
 
 An interactive U.S. housing-market visualization and prediction tool. The project combines a D3.js map interface with a local Python API that loads Redfin monthly housing data, displays historical median sale price trends, and generates future median sale price predictions for selected cities or statewide aggregates.
 
@@ -22,6 +22,6 @@ From the project root:
 
 Then open the URL shown in the console (for example, `http://localhost:9000`).
 
-![State overview](images/state-overview.png)
-![City overview](images/city-overview.png)
+![State overview](images/state-overview.jpg)
+![City overview](images/city-overview.jpg)
 ![Predictions overview](images/predictions-overview.png)
