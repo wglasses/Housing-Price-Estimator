@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import errno
 import json
 import os
 import time
@@ -26,6 +27,12 @@ DEFAULT_PORT = 8765
 PREDICTIONS_CSV = DATA_DIR / "redfine_monthly_predictions.csv"
 MONTHLY_DATA_CSV = DATA_DIR / "redfin_monthly_data.csv"
 CITY_REFERENCE_CSV = DATA_DIR / "us-cities-top-1k.csv"
+
+
+class ReuseAddrThreadingHTTPServer(ThreadingHTTPServer):
+    allow_reuse_address = True
+
+
 REDFIN_STATUS_CACHE_TTL_SECONDS = 30 * 60
 REDFIN_STATUS_CACHE: dict[str, object] = {"checked_at": 0.0, "latest_period": "", "error": "", "rows_scanned": 0}
 
@@ -1080,15 +1087,52 @@ def delete_predictions_local(output_path: str | Path, city: str, state_code: str
     return removed
 
 
+def _browser_base_url(srv_host: str, port: int) -> str:
+    if srv_host in ("0.0.0.0", ""):
+        return f"http://127.0.0.1:{port}"
+    if ":" in srv_host:
+        return f"http://[{srv_host}]:{port}"
+    return f"http://{srv_host}:{port}"
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"TCP port (default {DEFAULT_PORT})")
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=DEFAULT_PORT,
+        help=f"TCP port, or 0 to let the OS choose a free port (default {DEFAULT_PORT})",
+    )
     parser.add_argument("--bind", default="127.0.0.1", help="Bind address (default 127.0.0.1)")
     args = parser.parse_args()
+    if args.port < 0:
+        print("--port must be >= 0 (use 0 for a free port)", file=sys.stderr)
+        raise SystemExit(2)
 
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    httpd = ThreadingHTTPServer((args.bind, args.port), Handler)
-    url = f"http://{args.bind}:{args.port}/index.html"
+    try:
+        httpd = ReuseAddrThreadingHTTPServer((args.bind, args.port), Handler)
+    except OSError as e:
+        in_use = e.errno == errno.EADDRINUSE or (sys.platform == "win32" and getattr(e, "winerror", None) == 10048)
+        if in_use:
+            if args.port == 0:
+                print(
+                    f"Could not get a free port on {args.bind!r} (all ephemeral ports in use, or listen denied). "
+                    f"List listeners: `lsof -nP -iTCP -sTCP:LISTEN`",
+                    file=sys.stderr,
+                )
+            else:
+                print(
+                    f"Could not listen on {args.bind!r}:{args.port} (address already in use). "
+                    f"Try `python {Path(__file__).name} --port 0` to auto-pick a port, or "
+                    f"`lsof -i :{args.port}`. Many servers? `lsof -nP -iTCP -sTCP:LISTEN`",
+                    file=sys.stderr,
+                )
+            raise SystemExit(1) from e
+        raise
+    _host, bound_port = httpd.server_address[:2]
+    base = _browser_base_url(_host, bound_port)
+    url = f"{base}/index.html"
     print(f"Serving {ROOT}")
     print(f"Open: {url}")
     print("Ctrl+C to stop")
