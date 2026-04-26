@@ -1,23 +1,122 @@
-In a command prompt opened in the main project directory:
+# Housing Pricing Estimator
+
+This project trains and evaluates housing price prediction models using Redfin city-level data.
+
+## Run the D3 Website
+
+From the project root:
+
+`python viz/serve_viz.py --port 9000`
+
+Then open the URL shown in the console (for example, `http://localhost:9000`).
+
+## Run without Docker
+
+From the project root:
 
 - Create and activate a venv: `python -m venv .venv` then `.venv\Scripts\activate`
 - Install dependencies: `pip install -r requirements.txt`
 
 Then run the workflow you want:
 
-- Predict next monthly/weekly median sale prices using DLinear: `python src/housing_pricing_estimator.py`
-- Compute city summary and trend statistics: `python src/top_cities_analyzer.py` (writes `src/top_1000_cities_prices.csv`)
-- Predict home price tier (higher/lower) using Random Forest: `python src/random_forest_classifier.py` (writes `src/random_forest_classifier.pkl`)
-- Predict median sale price using XGBoost regressor: `python src/xgboost_regressor.py` (writes `src/xgboost_regressor.pkl`)
-- Predict median sale price using Linear Regression: `python src/linear_regression_regressor.py` (writes `src/linear_regression_regressor.pkl`)
+- Generate city predictions from the D3 website:
 
-# To run the D3 website
-In a command prompt in the main directory for this project run `py viz/serve_viz.py --port 9000`
-Navigate to the URL provided in the console once the website has started to view the website
+  `python viz/serve_viz.py --port 9000`
 
-# To run housing_pricing_estimator.py
+- Compute city summary and trend statistics:
 
-In a command prompt opened in the main project directory run `pip install -r requirements.txt`
+  `python src/top_cities_analyzer.py` (writes `src/top_1000_cities_prices.csv`)
 
-**Takes ~10 minutes to create the docker build and about 10gbs of storage**
-Then run `py src/housing_pricing_estimator.py`
+- Predict next-month median sale price using Random Forest regressor:
+
+  `python src/random_forest_estimator.py` (writes `src/random_forest_model.pkl`)
+
+- Predict median sale price using XGBoost regressor:
+
+  `python src/xgboost_regressor.py` (writes `src/xgboost_regressor.pkl`)
+
+## Run with Docker
+
+From the project root:
+
+```bash
+docker build --no-cache -t housing-pricing-estimator .
+docker run --rm housing-pricing-estimator
+```
+
+Building Docker may take around 10 minutes and use significant disk space.
+
+## Data Processing Steps (Random Forest Estimator)
+
+The file src/random_forest_estimator.py performs the following data processing pipeline:
+
+1. Load data
+
+- Reads src/redfin_monthly_data.csv.
+
+2. Normalize schema
+
+- Converts all column names to lowercase and trims spaces.
+
+3. Select required columns
+
+- Keeps: period_begin, city, state_code, median_sale_price, median_list_price, homes_sold, new_listings, pending_sales, inventory, months_of_supply, median_dom, avg_sale_to_list, sold_above_list, price_drops, off_market_in_two_weeks.
+
+4. Type conversion
+
+- Converts period_begin to datetime.
+- Converts price/listing/sales fields to numeric with coercion.
+
+5. Remove unusable rows
+
+- Drops rows with missing values in required fields.
+
+6. Sort by entity and time
+
+- Sorts by city, state_code, period_begin.
+
+7. Build time features
+
+- year, month
+- month_sin, month_cos for seasonality encoding.
+
+8. Build lag features by city/state
+
+- sale_price_lag_1, sale_price_lag_3, sale_price_lag_6, sale_price_lag_12.
+
+9. Build rolling features by city/state
+
+- sale_price_roll_mean_3
+- sale_price_roll_mean_6
+- sale_price_roll_std_3.
+
+10. Build target
+
+- target_next_month_price = next month median_sale_price per city/state.
+
+11. Final modeling dataset
+
+- Drops rows where engineered features or target are missing.
+
+12. Feature encoding
+
+- OneHotEncoder for city and state_code.
+- Numeric features are passed through.
+
+13. Model training and validation
+
+- Trains RandomForestRegressor.
+- Uses temporal holdout (earlier months for train, latest months for test).
+- Uses rolling expanding-window backtest for time-aware validation.
+
+14. Metrics reported
+
+- MAE, RMSE, R^2, MAPE, and percent of predictions within 10% error.
+
+15. Model artifact
+
+- Saves trained pipeline to src/random_forest_model.pkl.
+
+## Current Modeling Features
+
+Feature groups and current recommended set are documented in `FEATURES.md`.
