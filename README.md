@@ -24,4 +24,4 @@ Then open the URL shown in the console (for example, `http://localhost:9000`).
 
 ![State overview](images/state-overview.jpg)
 ![City overview](images/city-overview.jpg)
-![Predictions overview](images/predictions-overview.png)
+![Predictions overview](images/predictions-overview.jpg)
