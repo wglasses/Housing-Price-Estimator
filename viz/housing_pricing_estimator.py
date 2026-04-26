@@ -5,7 +5,7 @@ import logging
 import os
 import warnings
 from pathlib import Path
-from typing import Iterable
+from typing import Iterable, Sequence
 
 import joblib
 import matplotlib
@@ -29,7 +29,8 @@ except Exception:  # noqa: BLE001
     DLinearModel = None
     DARTS_AVAILABLE = False
 
-from sklearn.ensemble import RandomForestRegressor
+from sklearn.base import clone
+from sklearn.ensemble import ExtraTreesRegressor, GradientBoostingRegressor, RandomForestRegressor
 from sklearn.linear_model import LinearRegression
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -54,7 +55,7 @@ N_EPOCHS = 50
 BATCH_SIZE = 8
 RANDOM_SEED = 0
 DEFAULT_HORIZON_MONTHS = 1
-DEFAULT_MODEL_NAME = "dlinear"
+DEFAULT_MODEL_NAME = "hybrid_ensemble"
 SAVED_RF_MODEL_PATH = ROOT_DIR / "src" / "random_forest_model.pkl"
 SAVED_XGBOOST_MODEL_PATH = ROOT_DIR / "src" / "xgboost_regressor.pkl"
 
@@ -68,6 +69,16 @@ SAVED_XGBOOST_MODEL_PATH = ROOT_DIR / "src" / "xgboost_regressor.pkl"
 #        - description: optional UI/help text
 #        - method_kwargs: optional kwargs passed into the method
 PREDICTION_MODEL_CONFIGS = {
+    "hybrid_ensemble": {
+        "label": "Hybrid Ensemble",
+        "method": "forecast_hybrid_ensemble",
+        "aliases": ["hybrid_ensemble", "hybrid", "ensemble", "stacked_ensemble"],
+        "description": "Blends linear, random forest, extra trees, gradient boosting, and seasonal forecasts using recent rolling validation accuracy.",
+        "method_kwargs": {
+            "validation_window": 6,
+            "min_train_months": 24,
+        },
+    },
     "dlinear": {
         "label": "DLinear",
         "method": "forecast_dlinear",
@@ -469,6 +480,251 @@ def iterative_forecast_from_regressor(regressor, values: np.ndarray, horizon_mon
     return np.asarray(forecasts, dtype=float)
 
 
+
+def safe_ratio(numerator: float, denominator: float, default: float = 0.0) -> float:
+    if not np.isfinite(numerator) or not np.isfinite(denominator) or abs(denominator) < 1e-9:
+        return default
+    return float(numerator / denominator)
+
+
+def month_start_after(period: object, months: int = 1) -> pd.Timestamp:
+    base = pd.Timestamp(period).to_period("M").to_timestamp()
+    return base + pd.DateOffset(months=months)
+
+
+def normalize_month_key(value: object) -> str:
+    if value is None:
+        return ""
+    text = clean_text(value)
+    if not text:
+        return ""
+    parsed = pd.to_datetime(text, errors="coerce")
+    if pd.isna(parsed):
+        return ""
+    return pd.Timestamp(parsed).to_period("M").to_timestamp().strftime("%Y-%m-%d")
+
+
+def normalize_target_months(target_months: Sequence[object] | None) -> list[str]:
+    if not target_months:
+        return []
+    months = sorted({month for month in (normalize_month_key(value) for value in target_months) if month})
+    return months
+
+
+def build_ml_feature_row(
+    history: list[float] | np.ndarray,
+    target_period: object,
+    lag_length: int,
+    time_index: int,
+) -> np.ndarray:
+    """Build one feature row for the hybrid tree/linear models.
+
+    The row intentionally mixes raw price level, recent momentum, rolling means,
+    year-over-year movement, seasonal calendar signals, and normalized lag shape.
+    This gives the ensemble both short-term trend and seasonality information.
+    """
+    h = np.asarray(history, dtype=float)
+    if h.size == 0:
+        raise ValueError("History cannot be empty when building model features.")
+
+    last = float(h[-1])
+    denom = max(abs(last), 1.0)
+    period = pd.Timestamp(target_period)
+    month_angle = 2.0 * np.pi * (period.month - 1) / 12.0
+    quarter_angle = 2.0 * np.pi * (period.quarter - 1) / 4.0
+
+    def trailing_mean(window: int) -> float:
+        return float(np.mean(h[-min(window, h.size):]))
+
+    def trailing_std(window: int) -> float:
+        values = h[-min(window, h.size):]
+        return float(np.std(values)) if values.size > 1 else 0.0
+
+    mean_3 = trailing_mean(3)
+    mean_6 = trailing_mean(6)
+    mean_12 = trailing_mean(12)
+    mom_1 = safe_ratio(last - float(h[-2]), float(h[-2])) if h.size >= 2 else 0.0
+    trend_3 = safe_ratio(last - float(h[-4]), denom) if h.size >= 4 else 0.0
+    trend_6 = safe_ratio(last - float(h[-7]), denom) if h.size >= 7 else 0.0
+    yoy_12 = safe_ratio(last - float(h[-13]), float(h[-13])) if h.size >= 13 else 0.0
+
+    lags = h[-lag_length:]
+    if lags.size < lag_length:
+        lags = np.pad(lags, (lag_length - lags.size, 0), mode="edge")
+    lag_shape = (lags - last) / denom
+
+    features = [
+        last,
+        np.log1p(max(last, 0.0)),
+        mean_3,
+        mean_6,
+        mean_12,
+        safe_ratio(mean_3 - mean_12, denom),
+        safe_ratio(trailing_std(3), denom),
+        safe_ratio(trailing_std(6), denom),
+        safe_ratio(trailing_std(12), denom),
+        mom_1,
+        trend_3,
+        trend_6,
+        yoy_12,
+        np.sin(month_angle),
+        np.cos(month_angle),
+        np.sin(quarter_angle),
+        np.cos(quarter_angle),
+        float(time_index),
+        float(time_index ** 2) / 1000.0,
+    ]
+    features.extend(lag_shape.tolist())
+    return np.asarray(features, dtype=float)
+
+
+def build_ml_training_matrix(
+    series_df: pd.DataFrame,
+    values: np.ndarray,
+    lag_length: int = INPUT_CHUNK_LENGTH,
+) -> tuple[np.ndarray, np.ndarray, int]:
+    lag_length = min(int(lag_length), max(1, len(values) - 1))
+    periods = pd.to_datetime(series_df["period_begin"]).reset_index(drop=True)
+    rows: list[np.ndarray] = []
+    targets: list[float] = []
+    for index in range(lag_length, len(values)):
+        rows.append(build_ml_feature_row(values[:index], periods.iloc[index], lag_length, index))
+        targets.append(float(values[index]))
+    if not rows:
+        raise ValueError("Not enough observations to create hybrid model features.")
+    return np.vstack(rows), np.asarray(targets, dtype=float), lag_length
+
+
+def iterative_forecast_from_feature_model(
+    model,
+    series_df: pd.DataFrame,
+    values: np.ndarray,
+    horizon_months: int,
+    lag_length: int = INPUT_CHUNK_LENGTH,
+) -> np.ndarray:
+    X, y, fitted_lag_length = build_ml_training_matrix(series_df, values, lag_length=lag_length)
+    model.fit(X, y)
+    history = values.astype(float).tolist()
+    last_period = pd.Timestamp(series_df["period_begin"].max())
+    forecasts: list[float] = []
+    for step in range(1, horizon_months + 1):
+        target_period = month_start_after(last_period, step)
+        features = build_ml_feature_row(history, target_period, fitted_lag_length, len(history)).reshape(1, -1)
+        next_value = float(np.asarray(model.predict(features)).reshape(-1)[0])
+        forecasts.append(next_value)
+        history.append(next_value)
+    return np.asarray(forecasts, dtype=float)
+
+
+def clip_forecast_to_recent_range(forecast_values: np.ndarray, values: np.ndarray) -> np.ndarray:
+    """Keep one bad base model from creating unrealistic housing-price jumps."""
+    recent = values[-min(12, len(values)):].astype(float)
+    recent = recent[np.isfinite(recent)]
+    if recent.size == 0:
+        return forecast_values.astype(float)
+
+    last = float(recent[-1])
+    recent_low = float(np.min(recent))
+    recent_high = float(np.max(recent))
+    lower = max(1.0, min(recent_low * 0.70, last * 0.70))
+    upper = max(recent_high * 1.30, last * 1.30, lower + 1.0)
+    return np.clip(forecast_values.astype(float), lower, upper)
+
+
+def make_hybrid_base_models(random_seed: int = RANDOM_SEED) -> dict[str, object]:
+    return {
+        "linear": LinearRegression(),
+        "random_forest": RandomForestRegressor(
+            n_estimators=180,
+            random_state=random_seed,
+            min_samples_leaf=1,
+            n_jobs=1,
+        ),
+        "extra_trees": ExtraTreesRegressor(
+            n_estimators=180,
+            random_state=random_seed + 11,
+            min_samples_leaf=1,
+            n_jobs=1,
+        ),
+        "gradient_boosting": GradientBoostingRegressor(
+            n_estimators=160,
+            learning_rate=0.035,
+            max_depth=2,
+            random_state=random_seed + 23,
+        ),
+    }
+
+
+def forecast_model_one_step(model, series_df: pd.DataFrame, values: np.ndarray, lag_length: int) -> float:
+    forecast = iterative_forecast_from_feature_model(
+        clone(model),
+        series_df=series_df,
+        values=values,
+        horizon_months=1,
+        lag_length=lag_length,
+    )
+    return float(forecast[0])
+
+
+def rolling_validation_weights(
+    series_df: pd.DataFrame,
+    values: np.ndarray,
+    base_models: dict[str, object],
+    validation_window: int,
+    min_train_months: int,
+    lag_length: int,
+) -> dict[str, float]:
+    n = len(values)
+    minimum_train = max(lag_length + 3, min_train_months)
+    if n <= minimum_train + 1:
+        equal_weight = 1.0 / max(1, len(base_models) + 1)
+        return {**{name: equal_weight for name in base_models}, "seasonal_naive": equal_weight}
+
+    start_index = max(minimum_train, n - max(1, validation_window))
+    errors: dict[str, list[float]] = {name: [] for name in base_models}
+    errors["seasonal_naive"] = []
+
+    for target_index in range(start_index, n):
+        train_values = values[:target_index]
+        train_series_df = series_df.iloc[:target_index].reset_index(drop=True)
+        actual = float(values[target_index])
+        scale = max(abs(actual), 1.0)
+
+        for name, model in base_models.items():
+            try:
+                pred = forecast_model_one_step(model, train_series_df, train_values, lag_length)
+                if np.isfinite(pred):
+                    errors[name].append(abs(pred - actual) / scale)
+            except Exception:  # noqa: BLE001
+                continue
+
+        try:
+            naive_pred = forecast_seasonal_naive(
+                series_df=train_series_df,
+                values=train_values,
+                horizon_months=1,
+            )[0]
+            if np.isfinite(naive_pred):
+                errors["seasonal_naive"].append(abs(float(naive_pred) - actual) / scale)
+        except Exception:  # noqa: BLE001
+            pass
+
+    inverse_scores: dict[str, float] = {}
+    for name, model_errors in errors.items():
+        if not model_errors:
+            inverse_scores[name] = 0.0
+            continue
+        median_error = float(np.median(model_errors))
+        inverse_scores[name] = 1.0 / max(median_error, 0.005)
+
+    total = sum(inverse_scores.values())
+    if total <= 0:
+        equal_weight = 1.0 / max(1, len(inverse_scores))
+        return {name: equal_weight for name in inverse_scores}
+
+    return {name: score / total for name, score in inverse_scores.items()}
+
+
 def forecast_dlinear(*, series_df: pd.DataFrame, values: np.ndarray, horizon_months: int, **_: object) -> np.ndarray:
     if not DARTS_AVAILABLE:
         raise RuntimeError("DLinear forecasting requires the darts package to be installed.")
@@ -512,6 +768,92 @@ def forecast_dlinear(*, series_df: pd.DataFrame, values: np.ndarray, horizon_mon
         dataloader_kwargs={"pin_memory": False},
     )
     return forecast.values().reshape(-1).astype(float)
+
+
+
+def forecast_hybrid_ensemble(
+    *,
+    series_df: pd.DataFrame,
+    values: np.ndarray,
+    horizon_months: int,
+    validation_window: int = 6,
+    min_train_months: int = 24,
+    **_: object,
+) -> np.ndarray:
+    """Custom blended forecast model for the web app.
+
+    The ensemble trains several different regressors on the same housing series:
+      - linear regression for a simple local trend view,
+      - random forest for nonlinear lag patterns,
+      - extra trees for a less-correlated tree estimate,
+      - gradient boosting for smoother additive corrections,
+      - seasonal naive as a stability/seasonality anchor.
+
+    It then performs a small rolling validation over the most recent months and
+    gives more weight to the models that were recently more accurate for this
+    exact city/property time series.
+    """
+    values = values.astype(float)
+    if len(values) < 3:
+        return forecast_seasonal_naive(series_df=series_df, values=values, horizon_months=horizon_months)
+
+    lag_length = min(INPUT_CHUNK_LENGTH, max(1, len(values) - 1))
+    base_models = make_hybrid_base_models(RANDOM_SEED)
+    weights = rolling_validation_weights(
+        series_df=series_df,
+        values=values,
+        base_models=base_models,
+        validation_window=validation_window,
+        min_train_months=min_train_months,
+        lag_length=lag_length,
+    )
+
+    forecasts: dict[str, np.ndarray] = {}
+    for name, model in base_models.items():
+        try:
+            forecast = iterative_forecast_from_feature_model(
+                clone(model),
+                series_df=series_df,
+                values=values,
+                horizon_months=horizon_months,
+                lag_length=lag_length,
+            )
+            if np.all(np.isfinite(forecast)):
+                forecasts[name] = forecast.astype(float)
+        except Exception:  # noqa: BLE001
+            continue
+
+    try:
+        seasonal_forecast = forecast_seasonal_naive(
+            series_df=series_df,
+            values=values,
+            horizon_months=horizon_months,
+        )
+        if np.all(np.isfinite(seasonal_forecast)):
+            forecasts["seasonal_naive"] = seasonal_forecast.astype(float)
+    except Exception:  # noqa: BLE001
+        pass
+
+    usable_weights = {name: weights.get(name, 0.0) for name in forecasts}
+    total_weight = sum(usable_weights.values())
+    if not forecasts:
+        forecast = forecast_linear_regression(
+            series_df=series_df,
+            values=values,
+            horizon_months=horizon_months,
+        )
+        return clip_forecast_to_recent_range(forecast, values)
+
+    if total_weight <= 0:
+        equal = 1.0 / len(forecasts)
+        usable_weights = {name: equal for name in forecasts}
+        total_weight = 1.0
+
+    combined = np.zeros(horizon_months, dtype=float)
+    for name, forecast in forecasts.items():
+        combined += forecast * (usable_weights[name] / total_weight)
+
+    return clip_forecast_to_recent_range(combined, values)
 
 
 def forecast_linear_regression(
@@ -769,10 +1111,12 @@ def build_prediction_frame(
     series_df: pd.DataFrame,
     forecast_values: np.ndarray,
     model_name: str,
+    target_months: Sequence[object] | None = None,
 ) -> tuple[pd.DataFrame, dict[str, object]]:
     normalized_model_name = normalize_model_name(model_name)
-    source_last_period = pd.Timestamp(series_df["period_begin"].max()).strftime("%Y-%m-%d")
-    start_date = pd.Timestamp(source_last_period) + pd.offsets.MonthBegin(1)
+    source_last_period = pd.Timestamp(series_df["period_begin"].max()).to_period("M").to_timestamp()
+    source_last_period_key = source_last_period.strftime("%Y-%m-%d")
+    start_date = source_last_period + pd.offsets.MonthBegin(1)
     forecast_times = pd.date_range(start=start_date, periods=len(forecast_values), freq="MS")
     generated_at = pd.Timestamp.utcnow().strftime("%Y-%m-%d %H:%M:%S UTC")
 
@@ -785,32 +1129,50 @@ def build_prediction_frame(
             "predicted_median_sale_price": np.round(forecast_values.astype(float), 2),
             "model_name": normalized_model_name,
             "is_prediction": True,
-            "source_last_period": source_last_period,
+            "source_last_period": source_last_period_key,
             "generated_at": generated_at,
         }
     )
+
+    requested_months = normalize_target_months(target_months)
+    if requested_months:
+        predictions_df = predictions_df[predictions_df["prediction_date"].isin(requested_months)].copy()
+        missing_months = sorted(set(requested_months) - set(predictions_df["prediction_date"].astype(str)))
+        if missing_months:
+            raise ValueError(
+                "Target month is outside the generated forecast range: " + ", ".join(missing_months)
+            )
 
     metadata = {
         "city": city_name,
         "state_code": state_code,
         "property_type": property_type,
-        "source_last_period": source_last_period,
+        "source_last_period": source_last_period_key,
         "observations": int(len(series_df)),
         "model_name": normalized_model_name,
         "model_label": model_label(normalized_model_name),
+        "target_months": predictions_df["prediction_date"].astype(str).tolist(),
     }
-    return predictions_df, metadata
-
+    return predictions_df.reset_index(drop=True), metadata
 
 def predict_future_prices(
     city_df: pd.DataFrame,
     horizon_months: int,
     model_name: str = DEFAULT_MODEL_NAME,
+    target_months: Sequence[object] | None = None,
 ) -> tuple[pd.DataFrame, dict[str, object]]:
     normalized_model_name = normalize_model_name(model_name)
     city_name, state_code, property_type, series_df, values = model_metadata_base(city_df)
     forecast_values = run_model_forecast(city_df, series_df, values, horizon_months, normalized_model_name)
-    return build_prediction_frame(city_name, state_code, property_type, series_df, forecast_values, normalized_model_name)
+    return build_prediction_frame(
+        city_name,
+        state_code,
+        property_type,
+        series_df,
+        forecast_values,
+        normalized_model_name,
+        target_months=target_months,
+    )
 
 
 def filter_city_data(df: pd.DataFrame, city: str, state_code: str, property_type: str | None = None) -> pd.DataFrame:
@@ -892,34 +1254,45 @@ def upsert_predictions(output_path: str | Path, predictions_df: pd.DataFrame) ->
     if existing.empty:
         return write_prediction_csv(predictions_df, output_path)
 
-    keys_to_replace = predictions_df[["city", "state_code", "property_type"]].drop_duplicates()
+    existing = existing.copy()
+    existing["_city_key"] = existing["city"].astype(str).str.strip().str.casefold()
+    existing["_state_key"] = existing["state_code"].astype(str).str.strip().str.upper()
+    existing["_property_key"] = existing["property_type"].astype(str).str.strip()
+    existing["_prediction_key"] = existing["prediction_date"].map(normalize_month_key)
 
-    if not existing.empty:
-        existing["_city_key"] = existing["city"].astype(str).str.strip().str.casefold()
-        existing["_state_key"] = existing["state_code"].astype(str).str.strip().str.upper()
-        existing["_property_key"] = existing["property_type"].astype(str).str.strip()
+    replace_keys = {
+        (
+            clean_text(row["city"]).casefold(),
+            clean_text(row["state_code"]).upper(),
+            clean_text(row["property_type"]),
+            normalize_month_key(row["prediction_date"]),
+        )
+        for _, row in predictions_df.iterrows()
+    }
 
-        replace_keys = {
-            (
-                clean_text(row["city"]).casefold(),
-                clean_text(row["state_code"]).upper(),
-                clean_text(row["property_type"]),
-            )
-            for _, row in keys_to_replace.iterrows()
-        }
-        existing = existing[
-            ~existing.apply(
-                lambda row: (row["_city_key"], row["_state_key"], row["_property_key"]) in replace_keys,
-                axis=1,
-            )
-        ].copy()
-        existing = existing.drop(columns=["_city_key", "_state_key", "_property_key"], errors="ignore")
+    existing = existing[
+        ~existing.apply(
+            lambda row: (
+                row["_city_key"],
+                row["_state_key"],
+                row["_property_key"],
+                row["_prediction_key"],
+            ) in replace_keys,
+            axis=1,
+        )
+    ].copy()
+    existing = existing.drop(columns=["_city_key", "_state_key", "_property_key", "_prediction_key"], errors="ignore")
 
     combined = pd.concat([existing, predictions_df], ignore_index=True)
     return write_prediction_csv(combined, output_path)
 
-
-def delete_predictions(output_path: str | Path, city: str, state_code: str, property_type: str | None = None) -> int:
+def delete_predictions(
+    output_path: str | Path,
+    city: str,
+    state_code: str,
+    property_type: str | None = None,
+    prediction_date: str | None = None,
+) -> int:
     existing = read_prediction_csv(output_path)
     if existing.empty:
         return 0
@@ -934,12 +1307,14 @@ def delete_predictions(output_path: str | Path, city: str, state_code: str, prop
     if property_type:
         property_key = clean_text(property_type)
         mask &= existing["property_type"].astype(str).str.strip() == property_key
+    if prediction_date:
+        target_month = normalize_month_key(prediction_date)
+        mask &= existing["prediction_date"].map(normalize_month_key) == target_month
 
     removed = int(mask.sum())
     if removed:
         write_prediction_csv(existing.loc[~mask].copy(), output_path)
     return removed
-
 
 def generate_city_predictions(
     input_path: str | Path | None,
@@ -949,23 +1324,49 @@ def generate_city_predictions(
     property_type: str | None = None,
     horizon_months: int = DEFAULT_HORIZON_MONTHS,
     model_name: str = DEFAULT_MODEL_NAME,
+    target_months: Sequence[object] | None = None,
 ) -> dict[str, object]:
     input_resolved = resolve_input_path(str(input_path) if input_path else None)
     df = load_housing_data(input_resolved)
     city_df = filter_city_data(df, city=city, state_code=state_code, property_type=property_type)
-    predictions_df, metadata = predict_future_prices(city_df, horizon_months=horizon_months, model_name=model_name)
+
+    normalized_targets = normalize_target_months(target_months)
+    if normalized_targets:
+        _, _, _, series_df, _ = model_metadata_base(city_df)
+        source_last_period = pd.Timestamp(series_df["period_begin"].max()).to_period("M").to_timestamp()
+        required_horizon = max(
+            int((pd.Timestamp(month).to_period("M") - source_last_period.to_period("M")).n)
+            for month in normalized_targets
+        )
+        if required_horizon < 1:
+            raise ValueError("Target prediction months must be after the latest available Redfin month.")
+        horizon_months = max(int(horizon_months), required_horizon)
+
+    predictions_df, metadata = predict_future_prices(
+        city_df,
+        horizon_months=horizon_months,
+        model_name=model_name,
+        target_months=normalized_targets or None,
+    )
+    if predictions_df.empty:
+        raise ValueError("No prediction rows were generated for the requested months.")
+
     output_resolved = upsert_predictions(output_path, predictions_df)
-    first_prediction = predictions_df.sort_values("prediction_date").iloc[0].to_dict()
+    ordered_predictions = predictions_df.sort_values("prediction_date").to_dict(orient="records")
+    first_prediction = ordered_predictions[0]
     return {
         "saved_to": str(output_resolved),
         "prediction_count": int(len(predictions_df)),
+        "predictions": [
+            {key: (value.item() if hasattr(value, "item") else value) for key, value in row.items()}
+            for row in ordered_predictions
+        ],
         "prediction": {
             key: (value.item() if hasattr(value, "item") else value)
             for key, value in first_prediction.items()
         },
         "metadata": metadata,
     }
-
 
 def run_predictions(
     df: pd.DataFrame,

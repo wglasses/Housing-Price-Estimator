@@ -14,7 +14,7 @@
     <h1>Housing Pricing Estimator</h1>
     <p class="sub">
       Map colors show <strong>median sale price year-over-year change</strong>. Historical months use actual data, and forecast months use the saved
-      <strong>predicted median sale price YoY change</strong> for the selected model.
+      <strong>predicted median sale price YoY change</strong> for the selected model. The default Hybrid Ensemble blends multiple regressors with recent validation weighting.
     </p>
 
     <div class="layout">
@@ -40,6 +40,16 @@
             <div class="toolbar-copy">
               <div id="map-title" class="toolbar-title">United States</div>
               <div id="toolbar-note" class="toolbar-note">State click = county view with city dots. Color = median sale price YoY change.</div>
+            </div>
+            <div class="toolbar-actions redfin-fetch-actions">
+              <div class="redfin-fetch-buttons">
+                <button id="fetchRedfinBtn" class="redfin-fetch-btn" type="button" hidden>Fetch latest Redfin data</button>
+                <button id="cancelRedfinFetchBtn" class="redfin-cancel-btn" type="button" hidden>Cancel</button>
+              </div>
+              <div id="redfinFetchStatus" class="redfin-fetch-status">Checking Redfin data freshness…</div>
+              <div id="redfinFetchProgress" class="redfin-fetch-progress" hidden>
+                <div id="redfinFetchProgressBar" class="redfin-fetch-progress-bar"></div>
+              </div>
             </div>
           </div>
 
@@ -131,45 +141,51 @@
       </div>
 
       <div class="info city-prediction-wrap">
-        <div id="cityPredictionEmpty" class="small">Select a city to generate a next-month prediction.</div>
+        <div id="cityPredictionEmpty" class="small">Select a city to generate predictions for any of the next 12 months.</div>
 
-        <div id="cityPredictionSelected" hidden>
-          <div class="prediction-model-picker">
-            <label for="predictionModelSelect">Prediction model</label>
-            <select id="predictionModelSelect" aria-label="Prediction model" disabled>
-              <option value="">Loading models…</option>
-            </select>
-          </div>
+        <div id="cityPredictionSelected" class="prediction-modal-grid" hidden>
+          <section class="prediction-create-pane" aria-label="Create prediction">
+            <div class="prediction-pane-title">Create prediction</div>
 
-          <div id="cityPredictionStatus" class="prediction-status">No prediction saved yet.</div>
+            <div class="prediction-field-picker prediction-month-picker">
+              <label>Forecast months</label>
+              <div id="predictionMonthOptions" class="prediction-month-options" aria-label="Forecast months"></div>
+              <div class="small prediction-month-help">Choose one or more months from the next 12 available forecast months.</div>
+            </div>
 
-          <div id="cityPredictionResult" class="detail-table prediction-detail-table" hidden>
-            <div class="detail-row">
-              <div class="detail-row-label">Model</div>
-              <div id="cityPredictionModel" class="detail-row-value">—</div>
+            <div class="prediction-field-picker prediction-model-picker">
+              <label for="predictionModelSelect">Prediction model</label>
+              <select id="predictionModelSelect" aria-label="Prediction model" disabled>
+                <option value="">Loading models…</option>
+              </select>
             </div>
-            <div class="detail-row">
-              <div class="detail-row-label">Target month</div>
-              <div id="cityPredictionTargetMonth" class="detail-row-value">—</div>
-            </div>
-            <div class="detail-row">
-              <div class="detail-row-label">Predicted median sale price</div>
-              <div id="cityPredictionValue" class="detail-row-value">—</div>
-            </div>
-            <div class="detail-row">
-              <div class="detail-row-label">Predicted median sale price YoY</div>
-              <div id="cityPredictionYoy" class="detail-row-value">—</div>
-            </div>
-            <div class="detail-row">
-              <div class="detail-row-label">Generated</div>
-              <div id="cityPredictionGenerated" class="detail-row-value">—</div>
-            </div>
-          </div>
 
-          <div class="prediction-actions">
-            <button id="predictBtn" type="button">Predict next month</button>
-            <button id="cancelPredictionBtn" type="button" hidden>Cancel</button>
-            <button id="removePredictionBtn" type="button" hidden>Remove prediction</button>
+            <div id="cityPredictionStatus" class="prediction-status">No prediction saved yet.</div>
+
+            <div class="prediction-actions">
+              <button id="predictBtn" type="button">Generate prediction</button>
+              <button id="cancelPredictionBtn" type="button" hidden>Cancel</button>
+              <button id="removePredictionBtn" type="button" hidden>Remove prediction</button>
+            </div>
+          </section>
+
+          <section class="prediction-list-pane" aria-labelledby="predictionListTitle">
+            <div class="prediction-list-head">
+              <div>
+                <h3 id="predictionListTitle">Predictions made</h3>
+                <div id="cityPredictionTargetMonth" class="prediction-range-chip">—</div>
+              </div>
+            </div>
+
+            <div id="cityPredictionListEmpty" class="small prediction-list-empty">No saved predictions yet.</div>
+            <div id="cityPredictionMonthList" class="prediction-month-list" hidden></div>
+          </section>
+
+          <div id="cityPredictionResult" class="prediction-hidden-summary" hidden>
+            <span id="cityPredictionModel">—</span>
+            <span id="cityPredictionValue">—</span>
+            <span id="cityPredictionYoy">—</span>
+            <span id="cityPredictionGenerated">—</span>
           </div>
         </div>
       </div>
