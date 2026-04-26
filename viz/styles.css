@@ -1040,6 +1040,12 @@ select {
   gap: 16px;
 }
 
+.city-detail-no-data {
+  margin: 0;
+  color: var(--muted, #64748b);
+  line-height: 1.5;
+}
+
 .detail-stack {
   display: grid;
   gap: 16px;
