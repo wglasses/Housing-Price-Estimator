@@ -46,7 +46,23 @@ Delray Beach,FL,Single Family Residential,2027-01-01,958452.63,,hybrid_ensemble,
 Delray Beach,FL,Single Family Residential,2027-02-01,1017159.17,,hybrid_ensemble,True,2026-03-01,2026-04-26 11:13:42 UTC
 Delray Beach,FL,Single Family Residential,2027-03-01,908201.84,,hybrid_ensemble,True,2026-03-01,2026-04-26 11:13:42 UTC
 Miami Beach,FL,Single Family Residential,2026-03-01,3590642.5,,DLinear,True,2026-02-01,2026-04-05 04:49:26 UTC
+Albany,GA,Single Family Residential,2026-04-01,125111.01,0.035743,hybrid_ensemble,True,2026-03-01,2026-04-26 20:25:16 UTC
+Alpharetta,GA,Single Family Residential,2026-04-01,889619.66,0.043603,hybrid_ensemble,True,2026-03-01,2026-04-26 20:59:01 UTC
 Atlanta,GA,Single Family Residential,2026-03-01,474379.91,,dlinear,True,2026-02-01,2026-04-09 23:57:38 UTC
+Atlanta,GA,Single Family Residential,2026-04-01,526567.47,-0.038233,hybrid_ensemble,True,2026-03-01,2026-04-26 20:35:34 UTC
+Atlanta,GA,Single Family Residential,2026-04-01,555948.54,0.015431,linear_regression,True,2026-03-01,2026-04-26 21:03:36 UTC
+Atlanta,GA,Single Family Residential,2026-04-01,547500.0,0.0,seasonal_naive,True,2026-03-01,2026-04-26 21:03:43 UTC
+Brookhaven,GA,Single Family Residential,2026-04-01,942764.46,0.065271,hybrid_ensemble,True,2026-03-01,2026-04-26 20:36:16 UTC
+Dunwoody,GA,Single Family Residential,2026-04-01,741224.35,0.022378,hybrid_ensemble,True,2026-03-01,2026-04-26 20:56:55 UTC
+Johns Creek,GA,Single Family Residential,2026-04-01,756577.15,0.0886,hybrid_ensemble,True,2026-03-01,2026-04-26 21:01:01 UTC
+Macon,GA,Single Family Residential,2026-04-01,140329.78,0.187223,hybrid_ensemble,True,2026-03-01,2026-04-26 20:27:40 UTC
+Marietta,GA,Single Family Residential,2026-04-01,562634.23,-0.01809,hybrid_ensemble,True,2026-03-01,2026-04-26 20:37:53 UTC
+Roswell,GA,Single Family Residential,2026-04-01,776891.96,-0.109579,hybrid_ensemble,True,2026-03-01,2026-04-26 20:58:06 UTC
+Sandy Springs,GA,Single Family Residential,2026-04-01,1053027.41,0.025343,hybrid_ensemble,True,2026-03-01,2026-04-26 20:50:14 UTC
+Savannah,GA,Single Family Residential,2026-04-01,333930.36,-0.003193,hybrid_ensemble,True,2026-03-01,2026-04-26 20:26:00 UTC
+Smyrna,GA,Single Family Residential,2026-04-01,597004.75,0.047377,hybrid_ensemble,True,2026-03-01,2026-04-26 20:37:17 UTC
+Valdosta,GA,Single Family Residential,2026-04-01,211552.89,-0.020588,hybrid_ensemble,True,2026-03-01,2026-04-26 20:24:40 UTC
+Warner Robins,GA,Single Family Residential,2026-04-01,247596.09,0.072309,hybrid_ensemble,True,2026-03-01,2026-04-26 20:26:55 UTC
 Biloxi,MS,Single Family Residential,2026-03-01,273813.78,,DLinear,True,2026-02-01,2026-04-05 04:47:10 UTC
 (Statewide),NM,Single Family Residential,2026-04-01,388496.16,-0.166809,hybrid_ensemble,True,2026-03-01,2026-04-26 19:10:25 UTC
 (Statewide),NM,Single Family Residential,2026-04-01,451272.03,-0.032176,dlinear,True,2026-03-01,2026-04-26 19:10:33 UTC
