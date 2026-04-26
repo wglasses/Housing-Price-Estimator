@@ -185,6 +185,7 @@
   let selectedCountyId = null;
   let selectedCityKey = null;
   let selectedCityContext = null;
+  let pendingPredictionMonths = [];
   let citySortMode = "price_desc";
   let activePredictionJob = null;
   let predictionPollTimer = null;
@@ -738,6 +739,20 @@
     return `${selected.length} selected months`;
   }
 
+  function queuePredictionMonths(months = []) {
+    pendingPredictionMonths = months
+      .map((value) => cleanText(value))
+      .filter(Boolean);
+  }
+
+  /** Months available in the Generate UI (12 months after last Redfin history). */
+  function defaultModalMonthFromTimeline() {
+    if (!store?.lastHistoricalPeriod) return null;
+    const options = predictionMonthOptionsFromStore();
+    const cur = cleanText(currentPeriod());
+    return cur && options.includes(cur) ? cur : null;
+  }
+
   function savedPredictionRangeLabel(metrics = []) {
     const ordered = [...metrics].filter(Boolean).sort((a, b) => compareMonthKeys(a.period, b.period));
     if (!ordered.length) return selectedPredictionRangeLabel();
@@ -956,6 +971,18 @@
       .sort((a, b) => compareMonthKeys(a.period, b.period) || modelLabel(a.modelName).localeCompare(modelLabel(b.modelName)));
   }
 
+  function hasSavedPredictionsForContextMonth(context, period) {
+    if (!context || !store?.savedPredictionRows || !period) return false;
+    const p = cleanText(period);
+    return store.savedPredictionRows.some((row) => (
+      row.stateCode === context.stateCode
+      && row.cityKey === context.cityKey
+      && row.propertyType === context.propertyType
+      && cleanText(row.period) === p
+      && !row.isOverriddenByActual
+    ));
+  }
+
   function predictionRowToMetric(row) {
     if (!row) return null;
     return {
@@ -983,6 +1010,10 @@
     const wasOpen = !!previousDropdown?.open;
     predictionMonthOptions.innerHTML = "";
     const options = predictionMonthOptionsFromStore();
+    const queuedSelected = pendingPredictionMonths.length
+      ? new Set(pendingPredictionMonths.filter((period) => options.includes(period)))
+      : null;
+    pendingPredictionMonths = [];
     const savedCountsByMonth = new Map();
     for (const row of savedPredictionRowsForContext(context)) {
       savedCountsByMonth.set(row.period, (savedCountsByMonth.get(row.period) || 0) + 1);
@@ -1042,10 +1073,13 @@
       input.type = "checkbox";
       input.value = period;
       input.disabled = anyPredictionJobActive() || anyRedfinFetchActive();
-      if (previousSelected.has(period)) {
+      if (queuedSelected?.has(period)) {
         input.checked = true;
         defaultChecked = true;
-      } else if (previousSelected.size === 0 && !defaultChecked) {
+      } else if (previousSelected.has(period) && !queuedSelected) {
+        input.checked = true;
+        defaultChecked = true;
+      } else if ((queuedSelected ? queuedSelected.size === 0 : previousSelected.size === 0) && !defaultChecked) {
         input.checked = true;
         defaultChecked = true;
       }
@@ -1991,12 +2025,32 @@
     return Array.from(deduped.values());
   }
 
+  function statewideMetricForCurrentPeriod(stateCode) {
+    if (!store || !stateCode) return null;
+    const propertyType = currentPropertyType();
+    const period = currentPeriod();
+    const key = metricKey(propertyType, period, stateCode, stateWideCityKey(stateCode));
+    const metric = store.cityMetrics.get(key) ?? null;
+    if (!metric || !metric.isPrediction || metric.isOverriddenByActual) return null;
+    return metric;
+  }
+
   function currentStatePrice(stateCode) {
-    return avgFinite(currentStateMetrics(stateCode).map((metric) => metric.median_sale_price));
+    const metrics = currentStateMetrics(stateCode);
+    if (metrics.length) {
+      return avgFinite(metrics.map((metric) => metric.median_sale_price));
+    }
+    const statewideMetric = statewideMetricForCurrentPeriod(stateCode);
+    return statewideMetric ? statewideMetric.median_sale_price : NaN;
   }
 
   function currentStateYoy(stateCode) {
-    return avgFinite(currentStateMetrics(stateCode).map((metric) => metric.median_sale_price_yoy));
+    const metrics = currentStateMetrics(stateCode);
+    if (metrics.length) {
+      return avgFinite(metrics.map((metric) => metric.median_sale_price_yoy));
+    }
+    const statewideMetric = statewideMetricForCurrentPeriod(stateCode);
+    return statewideMetric ? statewideMetric.median_sale_price_yoy : NaN;
   }
 
   function statePredictionSummaryForPeriod(stateCode, period) {
@@ -2209,6 +2263,16 @@
     }
   }
 
+  function showDetailPanelNoDataOnly(cityName, subMeta) {
+    if (cityDetailEmpty) cityDetailEmpty.hidden = true;
+    if (cityDetailSelected) cityDetailSelected.hidden = false;
+    setCitySummary(cityName, subMeta);
+    const noData = document.createElement("p");
+    noData.className = "small city-detail-no-data";
+    noData.textContent = "No data available.";
+    cityDetailGrid.appendChild(noData);
+  }
+
   function updateCityDetails(metric, stateCode, countyName) {
     cityDetailGrid.innerHTML = "";
     if (!metric) {
@@ -2220,6 +2284,21 @@
 
     if (cityDetailEmpty) cityDetailEmpty.hidden = true;
     if (cityDetailSelected) cityDetailSelected.hidden = false;
+
+    const currentMo = currentPeriod();
+    if (
+      currentPeriodIsPrediction()
+      && selectedCityContext
+      && !hasSavedPredictionsForContextMonth(selectedCityContext, currentMo)
+      && !metric.isPrediction
+    ) {
+      showDetailPanelNoDataOnly(
+        metric.cityName,
+        `${countyName || "Unknown County"}, ${stateNameFromCode(stateCode)} • ${formatPeriodLabel(currentMo)}`,
+      );
+      return;
+    }
+
     setCitySummary(
       metric.cityName,
       `${countyName || "Unknown County"}, ${stateNameFromCode(stateCode)} • ${formatPeriodLabel(metric.period)}`
@@ -2293,6 +2372,51 @@
     cityDetailGrid.appendChild(buildDetailSection("Pricing", pricingRows));
     cityDetailGrid.appendChild(buildDetailSection("Supply and activity", activityRows));
     cityDetailGrid.appendChild(buildDetailSection("Market conditions", marketConditionRows));
+  }
+
+  function updateStateDetails(stateCode) {
+    cityDetailGrid.innerHTML = "";
+    const stateName = stateNameFromCode(stateCode);
+    const period = currentPeriod();
+    const periodLabel = formatPeriodLabel(period);
+
+    if (currentPeriodIsPrediction() && statePredictionSummaryForPeriod(stateCode, period).predictionCount === 0) {
+      showDetailPanelNoDataOnly(`${stateName} (Statewide)`, `${stateName} • ${periodLabel}`);
+      return;
+    }
+
+    const statewideMetric = statewideMetricForCurrentPeriod(stateCode);
+    const price = currentStatePrice(stateCode);
+    const yoy = currentStateYoy(stateCode);
+    const cityCount = currentStateMetrics(stateCode).length;
+
+    if (cityDetailEmpty) cityDetailEmpty.hidden = true;
+    if (cityDetailSelected) cityDetailSelected.hidden = false;
+    setCitySummary(`${stateName} (Statewide)`, `${stateName} • ${periodLabel}`);
+
+    const overviewRows = [
+      { label: "State", value: stateName },
+      { label: "Month", value: periodLabel },
+      { label: "Scope", value: "Statewide aggregate" },
+      { label: "Cities represented", value: cityCount ? fmtInteger.format(cityCount) : "—" },
+    ];
+
+    if (statewideMetric?.isPrediction) {
+      overviewRows.push({ label: "Type", value: "Statewide prediction" });
+      if (statewideMetric.modelName) overviewRows.push({ label: "Displayed model", value: modelLabel(statewideMetric.modelName) });
+      if (statewideMetric.sourceLastPeriod) overviewRows.push({ label: "Based on history through", value: formatMonth(statewideMetric.sourceLastPeriod) });
+      if (statewideMetric.lastUpdated) overviewRows.push({ label: "Generated", value: formatTimestamp(statewideMetric.lastUpdated) });
+    } else if (currentPeriodIsPrediction()) {
+      overviewRows.push({ label: "Type", value: "City-aggregate view" });
+    }
+
+    const pricingRows = [
+      { label: "Median sale price", value: Number.isFinite(price) ? formatMetricValue(METRIC_DEFS[0], price) : "No statewide data available" },
+      { label: "Median sale price YoY", value: Number.isFinite(yoy) ? formatSignedPercent(yoy) : "—" },
+    ];
+
+    cityDetailGrid.appendChild(buildDetailSection("Overview", overviewRows));
+    cityDetailGrid.appendChild(buildDetailSection("Pricing", pricingRows));
   }
 
   function cityPredictionMetricsForContext(context) {
@@ -2418,7 +2542,15 @@
 
   function updatePredictionModalTrigger() {
     if (openPredictionModalBtn) {
-      openPredictionModalBtn.disabled = !getPredictionContext();
+      const ctx = getPredictionContext();
+      const hasContext = !!ctx;
+      openPredictionModalBtn.disabled = !hasContext;
+      if (hasContext) {
+        const hasForMonth = hasSavedPredictionsForContextMonth(ctx, currentPeriod());
+        openPredictionModalBtn.textContent = hasForMonth ? "Predictions" : "Make a prediction";
+      } else {
+        openPredictionModalBtn.textContent = "Predictions";
+      }
     }
     if (openPriceHistoryBtn) {
       const canPriceHistory = !!selectedCityContext
@@ -2667,6 +2799,12 @@
 
   function openPredictionModal() {
     if (!predictionModal || !getPredictionContext()) return;
+    if (!pendingPredictionMonths.length) {
+      const fromTimeline = defaultModalMonthFromTimeline();
+      if (fromTimeline) {
+        queuePredictionMonths([fromTimeline]);
+      }
+    }
     updatePredictionModalTitle();
     predictionModal.hidden = false;
     window.requestAnimationFrame(() => {
@@ -2674,6 +2812,11 @@
       syncBodyModalOpen();
       updatePredictionPanel();
     });
+  }
+
+  function openPredictionModalPrefilled(months = []) {
+    queuePredictionMonths(months);
+    openPredictionModal();
   }
 
   function closePredictionModal() {
@@ -3290,7 +3433,12 @@
   function clearCitySelection() {
     selectedCityKey = null;
     selectedCityContext = null;
-    updateCityDetails(null);
+    const stateCode = selectedState ? fipsToState(selectedState.id) : null;
+    if (stateCode) {
+      updateStateDetails(stateCode);
+    } else {
+      updateCityDetails(null);
+    }
     updatePredictionPanel();
   }
 
@@ -3634,7 +3782,7 @@
       if (panelSub) panelSub.textContent = currentPeriodIsPrediction()
         ? `${forecastCities.length} prediction cities are shown in blue, and ${Math.max(0, plottedCities.length - forecastCities.length)} historical-only cities are shown in dark gray. Click a dot for details.`
         : `${plottedCities.length} cities with data plotted as dots. Click a city dot or city row for details.`;
-      updateCityDetails(null);
+      updateStateDetails(stateCode);
     }
     updatePredictionPanel();
 
@@ -3679,6 +3827,7 @@
       resetSidebar();
       setStatus(`Showing all states for ${currentDisplayPeriodLabel()}. Click a state to view counties and city dots.`);
     }
+    updatePredictionModalTrigger();
   }
 
   async function init() {
