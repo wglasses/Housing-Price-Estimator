@@ -316,7 +316,9 @@ def draw_city_chart(
         if is_forecast:
             parts.append(svg_line(x, top, x, top + plot_h, stroke="#fef3c7", width=1.0))
         label = month[2:]  # YY-MM
-        parts.append(svg_text(x, top + plot_h + 28, label, 10))
+        # Only show every other label for in-sample months, show all forecast labels
+        if idx % 2 == 0 or month in FORECAST_MONTHS:
+            parts.append(svg_text(x, top + plot_h + 28, label, 10))
 
     if in_sample_months and FORECAST_MONTHS:
         split_x = x_pos(len(in_sample_months) - 0.5)
@@ -351,14 +353,38 @@ def draw_city_chart(
                 continue
             in_sample_points.append((x_pos(month_to_idx[month]), y_pos(by_month[month])))
 
-        if len(in_sample_points) >= 2:
-            test_path = " ".join(
-                [f"M {in_sample_points[0][0]:.2f} {in_sample_points[0][1]:.2f}"]
-                + [f"L {pt[0]:.2f} {pt[1]:.2f}" for pt in in_sample_points[1:]]
-            )
-            parts.append(
-                f'<path d="{test_path}" fill="none" stroke="{color}" stroke-width="1.8" stroke-dasharray="6 4"/>'
-            )
+        if in_sample_points:
+            # Connect from the actual data point at the FIRST in-sample month (index 0)
+            first_in_sample_month = in_sample_months[0]
+            first_actual_value = city_actuals.get(first_in_sample_month)
+            
+            if first_actual_value is not None:
+                # Draw line from first actual data point to first prediction point
+                parts.append(
+                    svg_line(
+                        x_pos(month_to_idx[first_in_sample_month]),
+                        y_pos(first_actual_value),
+                        in_sample_points[0][0],
+                        in_sample_points[0][1],
+                        stroke=color,
+                        width=1.0,
+                        dash="6 4"
+                    )
+                )
+            
+            # Draw the in-sample prediction line
+            if len(in_sample_points) >= 2:
+                test_path = " ".join(
+                    [f"M {in_sample_points[0][0]:.2f} {in_sample_points[0][1]:.2f}"]
+                    + [f"L {pt[0]:.2f} {pt[1]:.2f}" for pt in in_sample_points[1:]]
+                )
+                parts.append(
+                    f'<path d="{test_path}" fill="none" stroke="{color}" stroke-width="1.8" stroke-dasharray="6 4"/>'
+                )
+            elif len(in_sample_points) == 1:
+                # Single prediction point - show just the point
+                pass
+            
             for x, y in in_sample_points:
                 parts.append(svg_circle(x, y, 2.6, color))
 
@@ -367,7 +393,14 @@ def draw_city_chart(
             value = values[idx]
             f_points.append((x_pos(month_to_idx[month]), y_pos(value)))
 
-        if last_actual_value is not None:
+        # Connect from last in-sample prediction point to first forecast point
+        if in_sample_points:
+            last_pred_point = in_sample_points[-1]
+            parts.append(
+                svg_line(last_pred_point[0], last_pred_point[1], f_points[0][0], f_points[0][1], stroke=color, width=1.0, dash="4 4")
+            )
+        elif last_actual_value is not None:
+            # Fallback: if no in-sample predictions exist, connect from actual data
             start_x = x_pos(month_to_idx[first_forecast_month])
             last_actual_x = x_pos(month_to_idx[in_sample_months[-1]])
             parts.append(
