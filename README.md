@@ -19,9 +19,9 @@ From the project root:
 
 Then run the workflow you want:
 
-- Predict next monthly/weekly median sale prices using DLinear:
+- Generate city predictions from the D3 website:
 
-  `python src/housing_pricing_estimator.py`
+  `python viz/serve_viz.py --port 9000`
 
 - Compute city summary and trend statistics:
 

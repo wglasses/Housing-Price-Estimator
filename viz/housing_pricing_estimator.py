@@ -1008,26 +1008,16 @@ def build_saved_xgboost_feature_row(
     latest_row: pd.Series,
     city_name: str,
     state_code: str,
+    history: list[float],
     period_begin: pd.Timestamp,
 ) -> dict[str, float | str]:
-    def row_num(name: str, default: float = 0.0) -> float:
-        value = latest_row.get(name, default)
-        try:
-            if pd.isna(value):
-                return float(default)
-            return float(value)
-        except Exception:  # noqa: BLE001
-            return float(default)
-
-    return {
-        "year": int(period_begin.year),
-        "month": int(period_begin.month),
-        "city": city_name,
-        "state_code": state_code,
-        "median_list_price": row_num("median_list_price", row_num("median_sale_price")),
-        "homes_sold": row_num("homes_sold"),
-        "new_listings": row_num("new_listings"),
-    }
+    return build_saved_rf_feature_row(
+        latest_row=latest_row,
+        city_name=city_name,
+        state_code=state_code,
+        history=history,
+        period_begin=period_begin,
+    )
 
 
 def forecast_xgboost(
@@ -1038,7 +1028,7 @@ def forecast_xgboost(
     horizon_months: int,
     **_: object,
 ) -> np.ndarray:
-    del series_df, values
+    del series_df
     pipeline = load_saved_xgboost_pipeline()
     if pipeline is None:
         raise FileNotFoundError(
@@ -1052,6 +1042,7 @@ def forecast_xgboost(
     if not city_name or not state_code:
         raise ValueError("City/state values are required to run the saved XGBoost model.")
 
+    history = values.astype(float).tolist()
     forecasts: list[float] = []
     next_period = pd.Timestamp(latest_row["period_begin"]) + pd.offsets.MonthBegin(1)
 
@@ -1060,10 +1051,12 @@ def forecast_xgboost(
             latest_row=latest_row,
             city_name=city_name,
             state_code=state_code,
+            history=history,
             period_begin=next_period,
         )
         prediction = float(pipeline.predict(pd.DataFrame([feature_row]))[0])
         forecasts.append(prediction)
+        history.append(prediction)
         next_period = next_period + pd.offsets.MonthBegin(1)
 
     return np.asarray(forecasts, dtype=float)

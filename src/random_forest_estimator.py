@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 
+import os
 from pathlib import Path
 
 import joblib
@@ -185,7 +186,7 @@ def build_pipeline():
     model = RandomForestRegressor(
         n_estimators=300,
         random_state=42,
-        n_jobs=-1,
+        n_jobs=1,
     )
 
     return Pipeline([
@@ -358,7 +359,9 @@ def train_and_evaluate(X, y, meta):
 
 def save_model(pipeline):
     """Save the trained regression pipeline."""
-    joblib.dump({"pipeline": pipeline}, MODEL_PATH)
+    temp_path = MODEL_PATH.with_suffix(".tmp.pkl")
+    joblib.dump({"pipeline": pipeline}, temp_path)
+    os.replace(temp_path, MODEL_PATH)
     print(f"\nModel saved to {MODEL_PATH}")
 
 
