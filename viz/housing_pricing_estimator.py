@@ -1186,7 +1186,50 @@ def predict_future_prices(
     )
 
 
+STATEWIDE_CITY_LABEL = "(Statewide)"
+
+
+def build_statewide_city_dataframe(
+    df: pd.DataFrame, state_code: str, property_type: str | None
+) -> pd.DataFrame:
+    state_code_clean = clean_text(state_code).upper()
+    if not state_code_clean:
+        raise ValueError("State code is required for statewide prediction.")
+    sub = df[df["state_code_norm"].astype(str).str.strip().str.upper() == state_code_clean].copy()
+    if sub.empty:
+        raise ValueError(f"No city-level data found for {state_code_clean} in the input dataset.")
+    if property_type:
+        property_clean = clean_text(property_type)
+        sub = sub[sub["property_type_norm"].astype(str).str.strip() == property_clean].copy()
+    if sub.empty:
+        raise ValueError(
+            f"No data for {state_code_clean} with property_type={clean_text(property_type)!r}."
+        )
+    grouped = sub.groupby("period_begin", as_index=False).median(numeric_only=True)
+    ptn = (
+        clean_text(property_type)
+        if property_type
+        else clean_text(sub["property_type_norm"].astype(str).str.strip().iloc[0] or "Unknown")
+    )
+    n = len(grouped)
+    grouped["city_name"] = STATEWIDE_CITY_LABEL
+    grouped["state_code_norm"] = state_code_clean
+    grouped["property_type_norm"] = ptn
+    grouped["state_code"] = state_code_clean
+    if "city" in df.columns:
+        grouped["city"] = STATEWIDE_CITY_LABEL
+    grouped = grouped.sort_values("period_begin").reset_index(drop=True)
+    if n < 3:
+        raise ValueError(
+            f"Statewide {state_code_clean} has only {n} month(s) after aggregation. "
+            "Need at least 3 to forecast."
+        )
+    return grouped
+
+
 def filter_city_data(df: pd.DataFrame, city: str, state_code: str, property_type: str | None = None) -> pd.DataFrame:
+    if clean_text(city) == STATEWIDE_CITY_LABEL:
+        return build_statewide_city_dataframe(df, state_code=state_code, property_type=property_type)
     city_clean = clean_text(city).casefold()
     state_code_clean = clean_text(state_code).upper()
     filtered = df[

@@ -1,5 +1,13 @@
-darts[torch]==0.42.1
-numpy>=2.2.0
+# Unit8 time series: the PyPI name is u8darts (you still `import darts`).
+# The unrelated package `darts` on PyPI only goes up to 0.37.x and will not work here.
+# u8darts 0.38+ requires Python 3.10+.
+u8darts[torch]==0.37.1; python_version < "3.10"
+u8darts[torch]==0.42.1; python_version >= "3.10"
+
+# numpy 2.2+ needs Python 3.10+.
+numpy>=1.26.0,<2.2; python_version < "3.10"
+numpy>=2.2.0; python_version >= "3.10"
+
 statsforecast
 scikit-learn
 pandas

@@ -127,15 +127,21 @@
   const cancelPredictionBtn = document.getElementById("cancelPredictionBtn");
   const removePredictionBtn = document.getElementById("removePredictionBtn");
   const openPredictionModalBtn = document.getElementById("openPredictionModalBtn");
+  const openPriceHistoryBtn = document.getElementById("openPriceHistoryBtn");
   const predictionModal = document.getElementById("predictionModal");
+  const priceHistoryModal = document.getElementById("priceHistoryModal");
   const closePredictionModalBtn = document.getElementById("closePredictionModalBtn");
+  const closePriceHistoryModalBtn = document.getElementById("closePriceHistoryModalBtn");
   const predictionModalTitle = document.getElementById("predictionModalTitle");
+  const priceHistoryYears = document.getElementById("priceHistoryYears");
+  let priceHistoryResizeObserver = null;
   const fetchRedfinBtn = document.getElementById("fetchRedfinBtn");
   const cancelRedfinFetchBtn = document.getElementById("cancelRedfinFetchBtn");
   const redfinFetchStatus = document.getElementById("redfinFetchStatus");
   const redfinFetchProgress = document.getElementById("redfinFetchProgress");
   const redfinFetchProgressBar = document.getElementById("redfinFetchProgressBar");
   const slider = document.getElementById("period-slider");
+  const resetMonthBtn = document.getElementById("resetMonthBtn");
   const readout = document.getElementById("period-readout");
   let defaultModelName = "hybrid_ensemble";
   let preferredPredictionModelName = "";
@@ -202,6 +208,13 @@
 
   function updateTimelineAppearance() {
     if (!slider || !store?.periods?.length) return;
+    if (resetMonthBtn) {
+      const latestIdx = store?.lastHistoricalPeriod
+        ? store.periods.indexOf(store.lastHistoricalPeriod)
+        : -1;
+      const atLatestRedfin = latestIdx >= 0 && Math.max(0, Math.min(store.periods.length - 1, Number(slider.value) || 0)) === latestIdx;
+      resetMonthBtn.disabled = latestIdx < 0 || atLatestRedfin;
+    }
     const maxIndex = Math.max(0, store.periods.length - 1);
     const selectedIndex = Math.max(0, Math.min(maxIndex, Number(slider.value) || 0));
     const firstForecastIndex = store.periods.findIndex((period) => isForecastPeriod(period));
@@ -242,6 +255,33 @@
 
   function fipsToState(stateId) {
     return FIPS_TO_STUSPS[padStateId(stateId)] ?? null;
+  }
+
+  const PREDICTION_STATEWIDE_CITY = "(Statewide)";
+
+  function stateWideCityKey(stateCode) {
+    const sc = cleanText(stateCode).toUpperCase();
+    return sc ? `__statewide__${sc}` : "";
+  }
+
+  function getPredictionContext() {
+    if (selectedCityContext) {
+      return { ...selectedCityContext, isStatewide: false };
+    }
+    if (selectedState) {
+      const sc = fipsToState(selectedState.id);
+      if (sc) {
+        return {
+          cityName: PREDICTION_STATEWIDE_CITY,
+          stateCode: sc,
+          cityKey: stateWideCityKey(sc),
+          countyName: "",
+          propertyType: currentPropertyType(),
+          isStatewide: true,
+        };
+      }
+    }
+    return null;
   }
 
   function stateNameFromCode(code) {
@@ -384,6 +424,20 @@
     return true;
   }
 
+  async function resetTimelineToLatestRedfinMonth() {
+    if (!store?.lastHistoricalPeriod || !setTimelineToPeriod(store.lastHistoricalPeriod)) return;
+    try {
+      await renderAll();
+      updatePredictionPanel();
+      if (priceHistoryModal && !priceHistoryModal.hidden) {
+        updatePriceHistoryModalTitle();
+        renderPriceHistoryChart();
+      }
+    } catch (err) {
+      showError(err?.message ?? String(err));
+    }
+  }
+
   function activePredictionMetricFor(metric) {
     if (!metric || !store?.cityMetrics) return null;
     return store.cityMetrics.get(metricKey(metric.propertyType, metric.period, metric.stateCode, metric.cityKey)) ?? null;
@@ -411,7 +465,7 @@
     return currentPeriodIsPrediction() ? [currentPeriod()] : [];
   }
 
-  function displayModelControlState(context = selectedCityContext) {
+  function displayModelControlState(context = getPredictionContext()) {
     const periods = displayControlPeriods().filter(Boolean);
     if (periods.length <= 1) {
       return { canEdit: true, periods, modelName: periods[0] ? displayedModelForContextPeriod(context, periods[0]) : "", reason: "" };
@@ -473,6 +527,7 @@
 
     for (const [key, metric] of chosenByMetricKey.entries()) {
       store.cityMetrics.set(key, metric);
+      if (metric.isStatewideAggregate) continue;
       const bucketKey = stateMetricKey(metric.propertyType, metric.period, metric.stateCode);
       if (!store.cityMetricsByStatePeriod.has(bucketKey)) store.cityMetricsByStatePeriod.set(bucketKey, []);
       store.cityMetricsByStatePeriod.get(bucketKey).push(metric);
@@ -550,7 +605,7 @@
     if (!predictionDisplayModelSelect) return;
     const normalizedOptions = modelOptionsForKeys(options.map((option) => option.key));
     const priorityPeriod = displayPriorityControlPeriod();
-    const displayState = displayModelControlState(selectedCityContext);
+    const displayState = displayModelControlState(getPredictionContext());
     const current = normalizeModelKey(displayState.modelName)
       || normalizeModelKey(preferredPredictionModelByPeriod[priorityPeriod])
       || normalizeModelKey(predictionDisplayModelSelect.value)
@@ -595,7 +650,7 @@
     predictionDisplayModelSelect.value = desiredValue;
     if (desiredValue && !priorityPeriod) preferredPredictionModelName = desiredValue;
     const selectedMonthCount = selectedPredictionMonths().length;
-    const displayStateAfterOptions = displayModelControlState(selectedCityContext);
+    const displayStateAfterOptions = displayModelControlState(getPredictionContext());
     predictionDisplayModelSelect.disabled = selectedMonthCount > 1 && !displayStateAfterOptions.canEdit;
     predictionDisplayModelSelect.title = predictionDisplayModelSelect.disabled && displayStateAfterOptions.reason
       ? displayStateAfterOptions.reason
@@ -635,7 +690,8 @@
       label.appendChild(copy);
       predictionModelOptionsEl.appendChild(label);
     }
-    syncDisplayModelOptions(selectedCityContext ? displayModelOptionsForContext(selectedCityContext) : modelOptionsForKeys(selectedModelNames()));
+    const predCtx = getPredictionContext();
+    syncDisplayModelOptions(predCtx ? displayModelOptionsForContext(predCtx) : modelOptionsForKeys(selectedModelNames()));
   }
 
   async function loadModelOptions() {
@@ -690,7 +746,7 @@
       : `${formatMonth(firstPeriod)} through ${formatMonth(lastPeriod)}`;
   }
 
-  function predictionConflictsForSelection(context = selectedCityContext) {
+  function predictionConflictsForSelection(context = getPredictionContext()) {
     if (!context) return [];
     const months = selectedPredictionMonths();
     const models = selectedModelNames();
@@ -719,7 +775,7 @@
     return `Already saved: ${shown.join(", ")}${extra}. Delete the existing prediction before generating it again.`;
   }
 
-  function modelConflictsBySelectedMonth(context = selectedCityContext) {
+  function modelConflictsBySelectedMonth(context = getPredictionContext()) {
     const conflictsByModel = new Map();
     if (!context) return conflictsByModel;
     const selectedMonths = new Set(selectedPredictionMonths());
@@ -735,7 +791,7 @@
     return conflictsByModel;
   }
 
-  function workingPredictionModelNamesForContext(context = selectedCityContext) {
+  function workingPredictionModelNamesForContext(context = getPredictionContext()) {
     const working = new Set();
     if (activeJobMatchesContext(context)) {
       const completed = new Set((activePredictionJob?.completedModels || []).map(normalizeModelKey));
@@ -793,7 +849,7 @@
     }
   }
 
-  function predictionGenerationPlan(context = selectedCityContext) {
+  function predictionGenerationPlan(context = getPredictionContext()) {
     const months = selectedPredictionMonths();
     const models = selectedModelNames();
     const savedKeys = new Set(savedPredictionRowsForContext(context).map((row) => (
@@ -820,7 +876,7 @@
     return { months, models, requests, skipped, targetMonths, totalPredictions };
   }
 
-  function autoDisplayModelByPeriodForPlan(plan, context = selectedCityContext) {
+  function autoDisplayModelByPeriodForPlan(plan, context = getPredictionContext()) {
     const choices = {};
     if (!plan?.requests?.length || !context) return choices;
     const existingPeriods = new Set(
@@ -845,7 +901,7 @@
   function predictionValidationMessages() {
     const messages = [];
     const plan = predictionGenerationPlan();
-    if (!selectedCityContext) messages.push("Select a city first.");
+    if (!getPredictionContext()) messages.push("Select a state (for statewide) or a city first.");
     if (!plan.months.length) messages.push("Select at least one prediction month.");
     if (!plan.models.length) messages.push("Select at least one prediction model.");
     if (plan.models.length && predictionDisplayModelSelect && !predictionDisplayModelSelect.disabled && !normalizeModelKey(predictionDisplayModelSelect.value)) {
@@ -878,7 +934,7 @@
     updatePredictionModelAvailability(!!disabled);
     if (predictionDisplayModelSelect) {
       const hasDisplayOptions = Array.from(predictionDisplayModelSelect.options).some((option) => normalizeModelKey(option.value));
-      const displayState = displayModelControlState(selectedCityContext);
+      const displayState = displayModelControlState(getPredictionContext());
       predictionDisplayModelSelect.disabled = !!disabled || !hasDisplayOptions || !displayState.canEdit;
       predictionDisplayModelSelect.title = predictionDisplayModelSelect.disabled && displayState.reason
         ? displayState.reason
@@ -1563,6 +1619,144 @@
     return left.localeCompare(right);
   }
 
+  function monthRangeInclusive(start, end) {
+    if (!start || !end) return [];
+    if (compareMonthKeys(start, end) > 0) return [];
+    const out = [];
+    let cur = start;
+    let guard = 0;
+    while (cur && compareMonthKeys(cur, end) <= 0 && guard < 800) {
+      out.push(cur);
+      cur = addMonthsToMonthKey(cur, 1);
+      guard += 1;
+    }
+    return out;
+  }
+
+  function cityHistoricalMedianSeries(context, yearsValue) {
+    if (!store || !context) return { points: [], hasAny: false };
+    const lastH = store.lastHistoricalPeriod;
+    if (!lastH) return { points: [], hasAny: false };
+    const propertyType = context.propertyType || currentPropertyType();
+    const { stateCode, cityKey } = context;
+    let cutoff;
+    if (String(yearsValue) === "all") {
+      cutoff = store.periods[0] || lastH;
+    } else {
+      const y = Math.max(1, Math.min(50, parseInt(String(yearsValue), 10) || 5));
+      cutoff = addMonthsToMonthKey(lastH, -12 * y);
+    }
+    if (compareMonthKeys(cutoff, lastH) > 0) {
+      return { points: [], hasAny: false };
+    }
+    const months = monthRangeInclusive(cutoff, lastH);
+    const points = months.map((period) => {
+      const m = store.cityMetrics.get(metricKey(propertyType, period, stateCode, cityKey));
+      if (!m || m.isPrediction) {
+        return { period, price: null };
+      }
+      const price = m.median_sale_price;
+      return { period, price: Number.isFinite(price) && price > 0 ? price : null };
+    });
+    return { points, hasAny: points.some((p) => p.price != null) };
+  }
+
+  function stateHistoricalMedianFromCities(stateCode, yearsValue) {
+    if (!store || !stateCode || !store.cityMetricsByStatePeriod) return { points: [], hasAny: false };
+    const lastH = store.lastHistoricalPeriod;
+    if (!lastH) return { points: [], hasAny: false };
+    const propertyType = currentPropertyType();
+    let cutoff;
+    if (String(yearsValue) === "all") {
+      cutoff = store.periods[0] || lastH;
+    } else {
+      const y = Math.max(1, Math.min(50, parseInt(String(yearsValue), 10) || 5));
+      cutoff = addMonthsToMonthKey(lastH, -12 * y);
+    }
+    if (compareMonthKeys(cutoff, lastH) > 0) {
+      return { points: [], hasAny: false };
+    }
+    const months = monthRangeInclusive(cutoff, lastH);
+    const points = months.map((period) => {
+      const bucket = store.cityMetricsByStatePeriod.get(stateMetricKey(propertyType, period, stateCode)) ?? [];
+      const prices = [];
+      for (const m of bucket) {
+        if (compareMonthKeys(period, lastH) <= 0 && m.isPrediction) {
+          continue;
+        }
+        const price = m.median_sale_price;
+        if (Number.isFinite(price) && price > 0) {
+          prices.push(price);
+        }
+      }
+      if (!prices.length) {
+        return { period, price: null };
+      }
+      const med = d3.median(prices);
+      return { period, price: Number.isFinite(med) && med > 0 ? med : null };
+    });
+    return { points, hasAny: points.some((p) => p.price != null) };
+  }
+
+  function getPriceHistorySeries(yearsValue) {
+    if (selectedCityContext) {
+      return cityHistoricalMedianSeries(selectedCityContext, yearsValue);
+    }
+    if (selectedState) {
+      const sc = fipsToState(selectedState.id);
+      if (sc) {
+        return stateHistoricalMedianFromCities(sc, yearsValue);
+      }
+    }
+    return { points: [], hasAny: false };
+  }
+
+  const PRICE_HISTORY_YEAR_CHOICES = [1, 2, 3, 5, 10, 15, 20];
+  const PRICE_HISTORY_PREFERRED_KEY = "5";
+
+  function maxLookbackYearsFromStore() {
+    if (!store?.periods?.length || !store.lastHistoricalPeriod) return 1;
+    const first = store.periods[0];
+    const last = store.lastHistoricalPeriod;
+    if (compareMonthKeys(first, last) > 0) return 1;
+    if (compareMonthKeys(first, last) === 0) return 1;
+    const months = monthRangeInclusive(first, last).length;
+    return Math.max(1, Math.min(80, Math.floor(months / 12)));
+  }
+
+  function syncPriceHistoryYearOptions() {
+    if (!priceHistoryYears) return;
+    const current = String(priceHistoryYears.value);
+    const maxY = maxLookbackYearsFromStore();
+    let yearOpts = PRICE_HISTORY_YEAR_CHOICES.filter((y) => y <= maxY);
+    if (!yearOpts.length) {
+      yearOpts = [1];
+    }
+    const valid = new Set([...yearOpts.map(String), "all"]);
+    priceHistoryYears.innerHTML = "";
+    for (const y of yearOpts) {
+      const o = document.createElement("option");
+      o.value = String(y);
+      o.textContent = y === 1 ? "1 year" : `${y} years`;
+      priceHistoryYears.appendChild(o);
+    }
+    {
+      const o = document.createElement("option");
+      o.value = "all";
+      o.textContent = "Max";
+      priceHistoryYears.appendChild(o);
+    }
+    if (valid.has(current)) {
+      priceHistoryYears.value = current;
+    } else if (valid.has(PRICE_HISTORY_PREFERRED_KEY)) {
+      priceHistoryYears.value = PRICE_HISTORY_PREFERRED_KEY;
+    } else if (yearOpts.length) {
+      priceHistoryYears.value = String(yearOpts[yearOpts.length - 1]);
+    } else {
+      priceHistoryYears.value = "all";
+    }
+  }
+
   function fillForecastTimelineThroughFarthestPrediction(storeRef, periodSet) {
     const predictionPeriods = Array.from(storeRef.predictionPeriods ?? []).sort(compareMonthKeys);
     const farthestPredictionPeriod = predictionPeriods[predictionPeriods.length - 1] ?? null;
@@ -1614,7 +1808,15 @@
       const price = parseNumericValue(row.predicted_median_sale_price ?? row.median_sale_price);
       if (!period || !stateCode || !rawCity || !Number.isFinite(price) || price <= 0) continue;
 
-      const cityRef = cityReferenceRef.find(stateCode, rawCity);
+      let cityRef = cityReferenceRef.find(stateCode, rawCity);
+      if (!cityRef && rawCity && cleanText(rawCity) === PREDICTION_STATEWIDE_CITY) {
+        cityRef = {
+          cityName: PREDICTION_STATEWIDE_CITY,
+          key: stateWideCityKey(stateCode),
+          stateCode,
+          isStatewideAggregate: true,
+        };
+      }
       if (!cityRef) continue;
 
       const propertyType = normalizeProperty(row.property_type || propertyTypeFallback);
@@ -1682,6 +1884,7 @@
         modelName,
         sourceLastPeriod,
         isOverriddenByActual,
+        isStatewideAggregate: !!cityRef.isStatewideAggregate,
       };
 
       const comparisonContext = { propertyType, stateCode, cityKey: cityRef.key };
@@ -1701,6 +1904,9 @@
 
     for (const [metricStoreKey, metric] of selectedMetricsByKey.entries()) {
       storeRef.cityMetrics.set(metricStoreKey, metric);
+      if (metric.isStatewideAggregate) {
+        continue;
+      }
       const stateBucketKey = stateMetricKey(metric.propertyType, metric.period, metric.stateCode);
       if (!storeRef.cityMetricsByStatePeriod.has(stateBucketKey)) {
         storeRef.cityMetricsByStatePeriod.set(stateBucketKey, []);
@@ -2131,9 +2337,12 @@
     const completedModels = Array.isArray(job.completed_models)
       ? job.completed_models.map((modelName) => normalizeModelKey(modelName)).filter(Boolean)
       : [];
+    const sc = cleanText(job.state_code).toUpperCase();
+    const rawCity = cleanText(job.city);
+    const cityId = rawCity === PREDICTION_STATEWIDE_CITY && sc ? stateWideCityKey(sc) : cityKey(rawCity);
     return {
       id: job.job_id,
-      identityKey: `${cleanText(job.state_code).toUpperCase()}||${cityKey(job.city)}||${cleanText(job.property_type) || "Unknown"}`,
+      identityKey: `${sc}||${cityId}||${cleanText(job.property_type) || "Unknown"}`,
       city: cleanText(job.city),
       stateCode: cleanText(job.state_code).toUpperCase(),
       propertyType: cleanText(job.property_type) || "Unknown",
@@ -2161,11 +2370,13 @@
       activePredictionJob = normalizeActivePredictionJob(payload?.job);
       updatePredictionPanel();
       if (activePredictionJob?.id) {
+        const isSw = activePredictionJob.city === PREDICTION_STATEWIDE_CITY;
+        const sc = activePredictionJob.stateCode;
         const jobContext = {
           cityName: activePredictionJob.city,
-          stateCode: activePredictionJob.stateCode,
+          stateCode: sc,
           propertyType: activePredictionJob.propertyType,
-          cityKey: cityKey(activePredictionJob.city),
+          cityKey: isSw && sc ? stateWideCityKey(sc) : cityKey(activePredictionJob.city),
         };
         void pollPredictionJob(activePredictionJob.id, jobContext);
       }
@@ -2178,33 +2389,299 @@
 
   function updatePredictionModalTitle() {
     if (!predictionModalTitle) return;
-    const cityName = cleanText(selectedCityContext?.cityName);
-    const stateCode = cleanText(selectedCityContext?.stateCode).toUpperCase();
+    const ctx = getPredictionContext();
+    if (!ctx) {
+      predictionModalTitle.textContent = "Manage predictions";
+      return;
+    }
+    if (ctx.isStatewide) {
+      const sn = stateNameFromCode(ctx.stateCode);
+      predictionModalTitle.textContent = sn
+        ? `${sn} (statewide) — Manage predictions`
+        : "Manage predictions";
+      return;
+    }
+    const cityName = cleanText(ctx.cityName);
+    const stateCode = cleanText(ctx.stateCode).toUpperCase();
     predictionModalTitle.textContent = cityName
-      ? `${cityName}${stateCode ? `, ${stateCode}` : ""} - Manage predictions`
+      ? `${cityName}${stateCode ? `, ${stateCode}` : ""} — Manage predictions`
       : "Manage predictions";
   }
 
+  function syncBodyModalOpen() {
+    const pred = predictionModal && !predictionModal.hidden;
+    const hist = priceHistoryModal && !priceHistoryModal.hidden;
+    document.body.classList.toggle("modal-open", pred || hist);
+  }
+
   function updatePredictionModalTrigger() {
-    if (!openPredictionModalBtn) return;
-    openPredictionModalBtn.disabled = !selectedCityContext;
+    if (openPredictionModalBtn) {
+      openPredictionModalBtn.disabled = !getPredictionContext();
+    }
+    if (openPriceHistoryBtn) {
+      const canPriceHistory = !!selectedCityContext
+        || !!(selectedState && fipsToState(selectedState.id));
+      openPriceHistoryBtn.disabled = !canPriceHistory;
+    }
+  }
+
+  function updatePriceHistoryModalSub() {
+    const el = document.getElementById("priceHistorySub");
+    if (!el) return;
+    if (selectedCityContext) {
+      el.textContent = "Redfin — actual monthly history for the selected city and property type.";
+    } else if (selectedState && fipsToState(selectedState.id)) {
+      el.textContent = "For each month, the median of per-city median sale prices across cities in this state (actual Redfin data, default property type).";
+    } else {
+      el.textContent = "Select a state or city to see median sale price over time from Redfin.";
+    }
+  }
+
+  function updatePriceHistoryModalTitle() {
+    const el = document.getElementById("priceHistoryModalTitle");
+    if (!el) return;
+    if (selectedCityContext) {
+      const cityName = cleanText(selectedCityContext?.cityName);
+      const stateCode = cleanText(selectedCityContext?.stateCode).toUpperCase();
+      el.textContent = cityName
+        ? `Median sale price — ${cityName}${stateCode ? `, ${stateCode}` : ""}`
+        : "Median sale price";
+    } else {
+      const sc = selectedState ? fipsToState(selectedState.id) : null;
+      const name = sc ? stateNameFromCode(sc) : "";
+      el.textContent = name
+        ? `Median sale price — ${name} (statewide)`
+        : "Median sale price";
+    }
+    updatePriceHistoryModalSub();
+  }
+
+  function parsePeriodToDate(period) {
+    const p = cleanText(period).slice(0, 10);
+    return new Date(`${p}T12:00:00Z`);
+  }
+
+  function renderPriceHistoryChart() {
+    const root = document.getElementById("priceHistoryChart");
+    const emptyEl = document.getElementById("priceHistoryEmpty");
+    if (!root) return;
+    const yearsValue = priceHistoryYears?.value ?? "5";
+    const { points, hasAny } = getPriceHistorySeries(yearsValue);
+    if (emptyEl) {
+      emptyEl.hidden = hasAny;
+    }
+    root.innerHTML = "";
+    if (!hasAny) return;
+    const withPrice = points.filter((p) => p.price != null);
+    if (!withPrice.length) return;
+
+    const w = root.clientWidth || 400;
+    const t0 = parsePeriodToDate(points[0].period);
+    const t1 = parsePeriodToDate(points[points.length - 1].period);
+    const monthCount = points.length;
+    const spanMs = t1 - t0;
+    const aboutYears = Math.max(0, spanMs / (365.25 * 24 * 60 * 60 * 1000));
+    const h = Math.round(
+      Math.min(315, Math.max(200, 200 + Math.min(115, (aboutYears || 0.25) * 4.2) + (monthCount > 40 ? 14 : 0))),
+    );
+    const margin = { top: 8, right: 12, bottom: 46, left: 76 };
+    const ih = h - margin.top - margin.bottom;
+
+    const yMin = d3.min(withPrice, (d) => d.price) ?? 0;
+    const yMax = d3.max(withPrice, (d) => d.price) ?? 0;
+    const yPad = (yMax - yMin) * 0.1 || (yMax > 0 ? yMax * 0.04 : 10_000);
+    const y = d3
+      .scaleLinear()
+      .domain([Math.max(0, yMin - yPad), yMax + yPad])
+      .nice()
+      .range([ih, 0]);
+
+    const yTickFormat = (v) => fmtMoney.format(v);
+    const maxYLabelChars = d3.max(y.ticks(5), (t) => yTickFormat(t).length) ?? 8;
+    margin.left = Math.max(68, Math.min(120, 18 + maxYLabelChars * 7.2));
+
+    const iw = Math.max(1, w - margin.left - margin.right);
+    const x = d3.scaleUtc().domain([t0, t1]).range([0, iw]);
+
+    const svg = d3
+      .select(root)
+      .append("svg")
+      .attr("viewBox", `0 0 ${w} ${h}`)
+      .attr("preserveAspectRatio", "xMidYMid meet")
+      .attr("class", "price-chart-svg");
+    const g = svg.append("g").attr("transform", `translate(${margin.left},${margin.top})`);
+
+    g.append("g")
+      .attr("class", "price-axis price-axis--y")
+      .call(
+        d3
+          .axisLeft(y)
+          .ticks(5)
+          .tickSizeOuter(0)
+          .tickFormat(yTickFormat)
+          .tickSizeInner(0),
+      );
+
+    const useYearTicks = monthCount > 60 || aboutYears > 3.2;
+    const useQuarterlyTicks = !useYearTicks && (monthCount > 20 || aboutYears > 1.1);
+    const xTickStep = useYearTicks
+      ? d3.utcYear.every(1)
+      : useQuarterlyTicks
+        ? d3.utcMonth.every(3)
+        : d3.utcMonth.every(1);
+    const xTickFormat = useYearTicks ? d3.utcFormat("%Y") : d3.utcFormat("%b %Y");
+    g.append("g")
+      .attr("class", "price-axis price-axis--x")
+      .attr("transform", `translate(0,${ih})`)
+      .call(
+        d3
+          .axisBottom(x)
+          .ticks(xTickStep)
+          .tickFormat(xTickFormat)
+          .tickSizeOuter(0),
+      );
+    g.selectAll(".price-axis--x text").attr("transform", "rotate(-35)").style("text-anchor", "end");
+
+    const line = d3
+      .line()
+      .defined((d) => d.price != null)
+      .x((d) => x(parsePeriodToDate(d.period)))
+      .y((d) => y(d.price))
+      .curve(d3.curveMonotoneX);
+
+    g.append("path")
+      .datum(points)
+      .attr("class", "price-line")
+      .attr("fill", "none")
+      .attr("stroke", "#15803d")
+      .attr("stroke-width", 2.25)
+      .attr("d", line);
+
+    if (withPrice.length <= 48) {
+      g.selectAll("circle.price-point")
+        .data(withPrice)
+        .join("circle")
+        .attr("class", "price-point")
+        .attr("r", 2.25)
+        .attr("fill", "#15803d")
+        .attr("cx", (d) => x(parsePeriodToDate(d.period)))
+        .attr("cy", (d) => y(d.price));
+    }
+
+    const focusG = g.append("g").attr("class", "price-chart-focus").attr("display", "none");
+    const focusLine = focusG
+      .append("line")
+      .attr("class", "price-focus-line")
+      .attr("y1", 0)
+      .attr("y2", ih);
+    const focusDot = focusG
+      .append("circle")
+      .attr("class", "price-focus-dot")
+      .attr("r", 5.5);
+    const xPos = (d) => x(parsePeriodToDate(d.period));
+    const xBisect = d3.bisector((d) => xPos(d)).left;
+
+    g.append("rect")
+      .attr("class", "price-chart-overlay")
+      .attr("width", iw)
+      .attr("height", ih)
+      .attr("fill", "transparent")
+      .on("pointermove", (event) => {
+        if (!withPrice.length) return;
+        const [mx] = d3.pointer(event, g.node());
+        if (mx < 0 || mx > iw) {
+          focusG.attr("display", "none");
+          hideTooltip();
+          return;
+        }
+        const j = xBisect(withPrice, mx);
+        const p0 = withPrice[j - 1];
+        const p1 = withPrice[j];
+        if (!p0 && !p1) {
+          focusG.attr("display", "none");
+          return;
+        }
+        const p =
+          p0 && p1
+            ? mx - xPos(p0) < xPos(p1) - mx
+              ? p0
+              : p1
+            : p0 || p1;
+        if (!p || p.price == null) return;
+        const cx = xPos(p);
+        const cy = y(p.price);
+        focusG.attr("display", null);
+        focusLine.attr("x1", cx).attr("x2", cx);
+        focusDot.attr("cx", cx).attr("cy", cy);
+        const priceLabel = METRIC_DEFS[0].label;
+        const priceValue = formatMetricValue(METRIC_DEFS[0], p.price);
+        const tip = `<div class="price-chart-tip"><div class="price-chart-tip-line">${formatMonth(p.period)}</div><div class="price-chart-tip-k">${priceLabel}</div><div class="price-chart-tip-val">${priceValue}</div></div>`;
+        showTooltip(event, tip);
+      })
+      .on("pointerleave", () => {
+        focusG.attr("display", "none");
+        hideTooltip();
+      });
+  }
+
+  function openPriceHistoryModal() {
+    if (!priceHistoryModal) return;
+    const canOpen = selectedCityContext || (selectedState && fipsToState(selectedState.id));
+    if (!canOpen) return;
+    syncPriceHistoryYearOptions();
+    updatePriceHistoryModalTitle();
+    priceHistoryModal.hidden = false;
+    window.requestAnimationFrame(() => {
+      priceHistoryModal.classList.add("visible");
+      syncBodyModalOpen();
+      renderPriceHistoryChart();
+      const host = document.getElementById("priceHistoryChart");
+      if (host && typeof ResizeObserver !== "undefined") {
+        if (priceHistoryResizeObserver) {
+          priceHistoryResizeObserver.disconnect();
+        }
+        priceHistoryResizeObserver = new ResizeObserver(() => {
+          renderPriceHistoryChart();
+        });
+        priceHistoryResizeObserver.observe(host);
+      }
+    });
+  }
+
+  function closePriceHistoryModal() {
+    if (!priceHistoryModal) return;
+    priceHistoryModal.classList.remove("visible");
+    if (priceHistoryResizeObserver) {
+      priceHistoryResizeObserver.disconnect();
+      priceHistoryResizeObserver = null;
+    }
+    window.setTimeout(() => {
+      if (!priceHistoryModal.classList.contains("visible")) {
+        priceHistoryModal.hidden = true;
+        syncBodyModalOpen();
+      }
+    }, 200);
   }
 
   function openPredictionModal() {
-    if (!predictionModal || !selectedCityContext) return;
+    if (!predictionModal || !getPredictionContext()) return;
     updatePredictionModalTitle();
     predictionModal.hidden = false;
-    document.body.classList.add("modal-open");
-    window.requestAnimationFrame(() => predictionModal.classList.add("visible"));
-    updatePredictionPanel();
+    window.requestAnimationFrame(() => {
+      predictionModal.classList.add("visible");
+      syncBodyModalOpen();
+      updatePredictionPanel();
+    });
   }
 
   function closePredictionModal() {
     if (!predictionModal) return;
     predictionModal.classList.remove("visible");
-    document.body.classList.remove("modal-open");
     window.setTimeout(() => {
-      if (!predictionModal.classList.contains("visible")) predictionModal.hidden = true;
+      if (!predictionModal.classList.contains("visible")) {
+        predictionModal.hidden = true;
+        syncBodyModalOpen();
+      }
     }, 180);
   }
 
@@ -2251,7 +2728,7 @@
 
   function setPredictionPanelError(message) {
     predictionPanelError = cleanText(message) || "Prediction failed.";
-    if (predictionModal?.hidden && selectedCityContext) openPredictionModal();
+    if (predictionModal?.hidden && getPredictionContext()) openPredictionModal();
     updatePredictionPanel();
   }
 
@@ -2261,17 +2738,17 @@
     if (cityPredictionStatus) cityPredictionStatus.classList.remove("loading");
     if (!cityPredictionEmpty || !cityPredictionSelected) return;
 
-    if (!selectedCityContext) {
+    if (!getPredictionContext()) {
       cityPredictionEmpty.hidden = false;
       cityPredictionSelected.hidden = true;
       renderPredictionMonthOptions(null);
       setPredictionInputsDisabled(true);
       if (cityPredictionStatus) {
-        cityPredictionStatus.textContent = "Select a city to manage predictions.";
+        cityPredictionStatus.textContent = "Select a state (for statewide) or a city to manage predictions.";
         cityPredictionStatus.classList.remove("loading");
       }
       if (cityPredictionResult) cityPredictionResult.hidden = true;
-      renderPredictionMonthList([], "Select a city to view saved predictions.");
+      renderPredictionMonthList([], "Select a state or a city to view saved predictions.");
       setPredictionValidation([]);
       syncDisplayModelOptions([]);
       setPredictionActionVisibility({ predict: false, cancel: false, remove: false });
@@ -2280,7 +2757,7 @@
 
     cityPredictionEmpty.hidden = true;
     cityPredictionSelected.hidden = false;
-    const context = selectedCityContext;
+    const context = getPredictionContext();
     renderPredictionMonthOptions(context);
     syncDisplayModelOptions(displayModelOptionsForContext(context));
     const predictionMetrics = cityPredictionMetricsForContext(context);
@@ -2392,6 +2869,7 @@
 
     const loadedStore = await loadRedfinData(cityReference);
     store = loadedStore;
+    syncPriceHistoryYearOptions();
 
     slider.min = "0";
     slider.max = String(Math.max(0, store.periods.length - 1));
@@ -2471,10 +2949,10 @@
   }
 
   async function startPredictionForSelectedCity() {
-    if (!selectedCityContext) return;
+    if (!getPredictionContext()) return;
     clearError();
     clearPredictionPanelError();
-    const context = { ...selectedCityContext };
+    const context = { ...getPredictionContext() };
     const plan = predictionGenerationPlan(context);
     const targetMonths = plan.targetMonths;
     context.targetMonths = targetMonths;
@@ -2778,9 +3256,9 @@
   }
 
   async function removePredictionMonthForSelectedCity(predictionMonth, modelNames = []) {
-    if (!selectedCityContext || !predictionMonth) return;
+    if (!getPredictionContext() || !predictionMonth) return;
     try {
-      const context = { ...selectedCityContext };
+      const context = { ...getPredictionContext() };
       const modelsToRemove = modelNames.map((modelName) => normalizeModelKey(modelName)).filter(Boolean);
       const preferredPeriod = currentPeriodIsPrediction() && currentPeriod() === predictionMonth ? store?.lastHistoricalPeriod : currentPeriod();
       const params = new URLSearchParams({
@@ -2850,6 +3328,10 @@
     if (panelSub) panelSub.textContent = `${cityDatum.entry.cityName}, ${cityDatum.entry.stateCode} for ${currentDisplayPeriodLabel()}.`;
     updateCityDetails(cityDatum.metric, cityDatum.entry.stateCode, cityDatum.entry.countyName);
     updatePredictionPanel();
+    if (priceHistoryModal && !priceHistoryModal.hidden) {
+      updatePriceHistoryModalTitle();
+      renderPriceHistoryChart();
+    }
     if (zoom) zoomToCityDatum(cityDatum);
     updateResetButtonVisibility();
     void renderSelectedStateView(++renderRequestId).catch((err) => showError(err?.message ?? String(err)));
@@ -2948,6 +3430,7 @@
     if (panelTitle) panelTitle.textContent = "No state selected";
     if (panelSub) panelSub.textContent = "Start by clicking a state on the map.";
     resetSidebar();
+    closePriceHistoryModal();
     setStatus(`Showing all states for ${currentDisplayPeriodLabel()}. Click a state to view counties and city dots.`);
     updateResetButtonVisibility();
   }
@@ -3147,6 +3630,10 @@
       ? `Showing ${forecastCities.length} prediction city dots and ${Math.max(0, plottedCities.length - forecastCities.length)} historical-only dots for ${stateName} in ${currentDisplayPeriodLabel()}.`
       : `Showing counties and city dots for ${stateName}.`);
     updateResetButtonVisibility();
+    if (priceHistoryModal && !priceHistoryModal.hidden) {
+      updatePriceHistoryModalTitle();
+      renderPriceHistoryChart();
+    }
   }
 
   async function handleStateClick(event, d) {
@@ -3194,6 +3681,7 @@
 
       us = loadedMap;
       store = loadedStore;
+      syncPriceHistoryYearOptions();
 
       nation = topojson.feature(us, us.objects.nation);
       states = topojson.feature(us, us.objects.states).features;
@@ -3255,6 +3743,11 @@
         updateTimelineAppearance();
         renderAll().catch((err) => showError(err?.message ?? String(err)));
       });
+      if (resetMonthBtn) {
+        resetMonthBtn.addEventListener("click", () => {
+          void resetTimelineToLatestRedfinMonth();
+        });
+      }
       resetBtn.addEventListener("click", resetView);
       if (predictBtn) predictBtn.addEventListener("click", () => { void startPredictionForSelectedCity(); });
       if (fetchRedfinBtn) fetchRedfinBtn.addEventListener("click", () => { void startRedfinFetch(); });
@@ -3263,7 +3756,7 @@
       if (predictionDisplayModelSelect) predictionDisplayModelSelect.addEventListener("change", () => {
         clearPredictionPanelError();
         const selectedPriority = normalizeModelKey(predictionDisplayModelSelect.value);
-        const displayState = displayModelControlState(selectedCityContext);
+        const displayState = displayModelControlState(getPredictionContext());
         if (!displayState.canEdit) {
           updatePredictionPanel();
           return;
@@ -3280,10 +3773,25 @@
         updatePredictionPanel();
       });
       if (openPredictionModalBtn) openPredictionModalBtn.addEventListener("click", openPredictionModal);
+      if (openPriceHistoryBtn) openPriceHistoryBtn.addEventListener("click", openPriceHistoryModal);
       if (closePredictionModalBtn) closePredictionModalBtn.addEventListener("click", closePredictionModal);
+      if (closePriceHistoryModalBtn) closePriceHistoryModalBtn.addEventListener("click", closePriceHistoryModal);
+      if (priceHistoryYears) {
+        priceHistoryYears.addEventListener("change", () => {
+          if (priceHistoryModal && !priceHistoryModal.hidden) {
+            updatePriceHistoryModalTitle();
+            renderPriceHistoryChart();
+          }
+        });
+      }
       if (predictionModal) {
         predictionModal.addEventListener("click", (event) => {
           if (event.target === predictionModal) closePredictionModal();
+        });
+      }
+      if (priceHistoryModal) {
+        priceHistoryModal.addEventListener("click", (event) => {
+          if (event.target === priceHistoryModal) closePriceHistoryModal();
         });
       }
       document.addEventListener("pointerdown", (event) => {
@@ -3297,6 +3805,11 @@
         const openDropdown = predictionMonthOptions?.querySelector(".prediction-month-dropdown[open]");
         if (openDropdown) {
           openDropdown.open = false;
+          event.preventDefault();
+          return;
+        }
+        if (priceHistoryModal && !priceHistoryModal.hidden) {
+          closePriceHistoryModal();
           event.preventDefault();
           return;
         }
