@@ -114,6 +114,25 @@ h2 {
   padding-bottom: 2px;
 }
 
+.city-list-head {
+  gap: 8px;
+}
+
+.city-list-head-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px 10px;
+  align-items: center;
+}
+
+.city-sort-select {
+  width: auto;
+  min-width: 11rem;
+  max-width: 100%;
+  padding: 6px 10px;
+  font-size: 0.84rem;
+}
+
 .map-card {
   min-height: 760px;
   position: relative;
@@ -1880,6 +1899,15 @@ body.modal-open {
   .panel-head-inline {
     align-items: stretch;
     flex-direction: column;
+  }
+
+  .city-list-head-row {
+    grid-template-columns: 1fr;
+  }
+
+  .city-sort-select {
+    width: 100%;
+    min-width: 0;
   }
 
   .prediction-open-btn,

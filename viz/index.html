@@ -20,9 +20,16 @@
     <div class="layout">
       <aside class="rail rail-left" aria-live="polite">
         <section class="card panel-card city-list-panel">
-          <div class="panel-head compact-head">
-            <h2>Cities with data</h2>
+          <div class="panel-head compact-head city-list-head">
             <div id="cityListMeta" class="small"></div>
+            <div class="city-list-head-row">
+              <h2>Cities</h2>
+              <select id="citySortSelect" class="city-sort-select" aria-label="Sort cities">
+                <option value="price_desc" selected>Price high to low</option>
+                <option value="price_asc">Price low to high</option>
+                <option value="alpha_asc">Alphabetical (A-Z)</option>
+              </select>
+            </div>
           </div>
 
           <div class="info city-list-wrap">

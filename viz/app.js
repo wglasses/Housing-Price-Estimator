@@ -108,6 +108,7 @@
   const cityList = document.getElementById("cityList");
   const cityEmpty = document.getElementById("cityEmpty");
   const cityListMeta = document.getElementById("cityListMeta");
+  const citySortSelect = document.getElementById("citySortSelect");
   const cityPredictionEmpty = document.getElementById("cityPredictionEmpty");
   const cityPredictionSelected = document.getElementById("cityPredictionSelected");
   const cityPredictionStatus = document.getElementById("cityPredictionStatus");
@@ -184,6 +185,7 @@
   let selectedCountyId = null;
   let selectedCityKey = null;
   let selectedCityContext = null;
+  let citySortMode = "price_desc";
   let activePredictionJob = null;
   let predictionPollTimer = null;
   let activeRedfinFetchJob = null;
@@ -3337,8 +3339,21 @@
     void renderSelectedStateView(++renderRequestId).catch((err) => showError(err?.message ?? String(err)));
   }
 
+  function sortedCityListData(cityData = []) {
+    const rows = [...cityData];
+    if (citySortMode === "price_asc") {
+      return rows.sort((a, b) => d3.ascending(a.metric.median_sale_price, b.metric.median_sale_price) || a.entry.cityName.localeCompare(b.entry.cityName));
+    }
+    if (citySortMode === "alpha_asc") {
+      return rows.sort((a, b) => a.entry.cityName.localeCompare(b.entry.cityName) || d3.descending(a.metric.median_sale_price, b.metric.median_sale_price));
+    }
+    return rows.sort((a, b) => d3.descending(a.metric.median_sale_price, b.metric.median_sale_price) || a.entry.cityName.localeCompare(b.entry.cityName));
+  }
+
   function renderCityList(cityData) {
     cityList.innerHTML = "";
+    const sortedCityData = sortedCityListData(cityData);
+    if (citySortSelect) citySortSelect.disabled = !selectedState;
 
     if (!selectedState) {
       cityEmpty.hidden = false;
@@ -3352,10 +3367,10 @@
       const historicalOnlyCount = Math.max(0, cityData.length - forecastCount);
       cityListMeta.textContent = `${forecastCount} prediction cities and ${historicalOnlyCount} historical-only cities in ${stateNameEl.textContent}`;
     } else {
-      cityListMeta.textContent = `${cityData.length} cities with data in ${stateNameEl.textContent}`;
+      cityListMeta.textContent = `${sortedCityData.length} cities with data in ${stateNameEl.textContent}`;
     }
 
-    if (!cityData.length) {
+    if (!sortedCityData.length) {
       cityEmpty.hidden = false;
       cityEmpty.textContent = currentPeriodIsPrediction()
         ? `No tracked cities with prediction data in ${stateNameEl.textContent} for ${currentDisplayPeriodLabel()}.`
@@ -3365,7 +3380,7 @@
 
     cityEmpty.hidden = true;
 
-    for (const datum of cityData) {
+    for (const datum of sortedCityData) {
       const button = document.createElement("button");
       button.type = "button";
       button.className = `city-row${selectedCityKey === datum.entry.key ? " selected" : ""}`;
@@ -3623,9 +3638,7 @@
     }
     updatePredictionPanel();
 
-    renderCityList(
-      plottedCities.sort((a, b) => (Number(b.hasPrediction) - Number(a.hasPrediction)) || d3.descending(a.metric.median_sale_price, b.metric.median_sale_price) || a.entry.cityName.localeCompare(b.entry.cityName))
-    );
+    renderCityList(plottedCities);
     setStatus(currentPeriodIsPrediction()
       ? `Showing ${forecastCities.length} prediction city dots and ${Math.max(0, plottedCities.length - forecastCities.length)} historical-only dots for ${stateName} in ${currentDisplayPeriodLabel()}.`
       : `Showing counties and city dots for ${stateName}.`);
@@ -3737,6 +3750,16 @@
       if (periodEndLabel) periodEndLabel.textContent = formatPeriodLabel(store.periods[store.periods.length - 1]);
 
       setupFieldHelpTooltips();
+
+      if (citySortSelect) {
+        citySortMode = citySortSelect.value || "price_desc";
+        citySortSelect.addEventListener("change", () => {
+          citySortMode = citySortSelect.value || "price_desc";
+          if (selectedState) {
+            void renderSelectedStateView(++renderRequestId).catch((err) => showError(err?.message ?? String(err)));
+          }
+        });
+      }
 
       slider.addEventListener("input", () => {
         readout.textContent = currentDisplayPeriodLabel();
