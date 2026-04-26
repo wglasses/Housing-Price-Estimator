@@ -173,22 +173,6 @@ For users, this product provides:
 6. Revisit timeline to compare historical months vs forecast months.
 7. Optionally refresh Redfin data and rerun forecasts.
 
-## Project Scope Today
-
-Current strengths:
-
-- rich, interactive geographic + temporal visualization,
-- multi-model prediction generation with persistence,
-- conflict-safe prediction management,
-- background job architecture for responsive UI interactions.
-
-Planned/ongoing evolution (from current notes and roadmap ideas):
-
-- broader model-comparison experiences,
-- expanded trend/graph experiences in side panels,
-- continued statewide forecasting improvements,
-- extended horizon and interpretability enhancements.
-
 ## Summary
 
 Housing Pricing Estimator is a full-stack housing analytics and forecasting platform. It unifies data ingestion, model execution, and interactive visualization so users can move seamlessly from historical market understanding to forward-looking price expectations.
