@@ -39,13 +39,16 @@ class PredictionJob:
     city: str
     state_code: str
     property_type: str
-    model_name: str
+    model_names: list[str]
     horizon_months: int
     target_months: list[str]
     process: mp.Process
     result_queue: mp.Queue
+    model_target_months: dict[str, list[str]] = field(default_factory=dict)
     status: str = "queued"
     started_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    completed_models: list[str] = field(default_factory=list)
+    current_model_name: str = ""
     result: dict | None = None
     error: str | None = None
 
@@ -55,7 +58,7 @@ class JobRegistry:
         self._jobs: dict[str, PredictionJob] = {}
         self._lock = threading.Lock()
 
-    def create_or_get_active_job(self, city: str, state_code: str, property_type: str, model_name: str, horizon_months: int, target_months: list[str] | None = None) -> tuple[PredictionJob, bool]:
+    def create_or_get_active_job(self, city: str, state_code: str, property_type: str, model_names: list[str], horizon_months: int, target_months: list[str] | None = None, model_target_months: dict[str, list[str]] | None = None) -> tuple[PredictionJob, bool]:
         with self._lock:
             active_job = self._active_job_locked()
             if active_job:
@@ -71,9 +74,10 @@ class JobRegistry:
                     "city": city,
                     "state_code": state_code,
                     "property_type": property_type,
-                    "model_name": model_name,
+                    "model_names": model_names,
                     "horizon_months": horizon_months,
                     "target_months": target_months or [],
+                    "model_target_months": model_target_months or {},
                 },
                 daemon=True,
             )
@@ -82,12 +86,14 @@ class JobRegistry:
                 city=city,
                 state_code=state_code,
                 property_type=property_type,
-                model_name=model_name,
+                model_names=list(model_names),
                 horizon_months=horizon_months,
                 target_months=target_months or [],
+                model_target_months=model_target_months or {},
                 process=process,
                 result_queue=q,
                 status="running",
+                current_model_name=model_names[0] if model_names else "",
             )
             self._jobs[job_id] = job
             process.start()
@@ -127,10 +133,20 @@ class JobRegistry:
             while True:
                 message = job.result_queue.get_nowait()
                 status = message.get("status")
-                if status == "completed":
+                if status == "progress":
+                    current_model_name = str(message.get("current_model_name", "")).strip()
+                    if current_model_name:
+                        job.current_model_name = current_model_name
+                    completed = message.get("completed_models")
+                    if isinstance(completed, list):
+                        job.completed_models = [str(model).strip() for model in completed if str(model).strip()]
+                elif status == "completed":
                     job.status = "completed"
                     job.result = message.get("result")
                     job.error = None
+                    completed = message.get("completed_models")
+                    if isinstance(completed, list):
+                        job.completed_models = [str(model).strip() for model in completed if str(model).strip()]
                 elif status == "failed":
                     job.status = "failed"
                     job.error = message.get("error") or "Prediction failed."
@@ -281,24 +297,97 @@ def _prediction_worker(
     city: str,
     state_code: str,
     property_type: str,
-    model_name: str,
+    model_names: list[str],
     horizon_months: int,
     target_months: list[str] | None = None,
+    model_target_months: dict[str, list[str]] | None = None,
 ) -> None:
     try:
-        from housing_pricing_estimator import generate_city_predictions
+        from housing_pricing_estimator import DEFAULT_MODEL_NAME, generate_city_predictions, normalize_model_name
 
-        result = generate_city_predictions(
-            input_path=None,
-            output_path=output_path,
-            city=city,
-            state_code=state_code,
-            property_type=property_type or None,
-            horizon_months=horizon_months,
-            model_name=model_name,
-            target_months=target_months or None,
-        )
-        result_queue.put({"status": "completed", "result": result})
+        normalized_models: list[str] = []
+        seen: set[str] = set()
+        for raw_model_name in model_names or [DEFAULT_MODEL_NAME]:
+            model_name = normalize_model_name(raw_model_name)
+            if model_name in seen:
+                continue
+            seen.add(model_name)
+            normalized_models.append(model_name)
+        if not normalized_models:
+            normalized_models = [normalize_model_name(DEFAULT_MODEL_NAME)]
+
+        months_by_model: dict[str, list[str]] = {}
+        if isinstance(model_target_months, dict) and model_target_months:
+            for raw_model_name, raw_months in model_target_months.items():
+                model_name = normalize_model_name(str(raw_model_name))
+                months = normalize_month_list(raw_months)
+                if months:
+                    months_by_model[model_name] = months
+            normalized_models = [model for model in normalized_models if model in months_by_model]
+        else:
+            months = normalize_month_list(target_months or [])
+            months_by_model = {model_name: months for model_name in normalized_models if months}
+
+        if not normalized_models or not any(months_by_model.values()):
+            raise ValueError("No new prediction months remain for the selected model(s).")
+
+        conflicts: list[dict[str, str]] = []
+        for model_name, months in months_by_model.items():
+            conflicts.extend(existing_prediction_conflicts_local(
+                output_path,
+                city=city,
+                state_code=state_code,
+                property_type=property_type,
+                prediction_dates=months,
+                model_names=[model_name],
+            ))
+        if conflicts:
+            raise ValueError(format_prediction_conflict_error(conflicts))
+
+        completed_models: list[str] = []
+        all_predictions: list[dict[str, object]] = []
+        metadata: list[dict[str, object]] = []
+        saved_to = output_path
+
+        for model_name in normalized_models:
+            model_months = months_by_model.get(model_name, [])
+            if not model_months:
+                continue
+            result_queue.put({
+                "status": "progress",
+                "current_model_name": model_name,
+                "completed_models": completed_models,
+            })
+            result = generate_city_predictions(
+                input_path=None,
+                output_path=output_path,
+                city=city,
+                state_code=state_code,
+                property_type=property_type or None,
+                horizon_months=horizon_months,
+                model_name=model_name,
+                target_months=model_months,
+            )
+            saved_to = str(result.get("saved_to", saved_to))
+            generated_predictions = result.get("predictions")
+            if isinstance(generated_predictions, list):
+                all_predictions.extend(generated_predictions)
+            elif result.get("prediction"):
+                all_predictions.append(result.get("prediction", {}))
+            metadata.append(result.get("metadata", {}))
+            completed_models.append(model_name)
+
+        result_queue.put({
+            "status": "completed",
+            "completed_models": completed_models,
+            "result": {
+                "saved_to": saved_to,
+                "prediction_count": len(all_predictions),
+                "model_count": len(normalized_models),
+                "predictions": all_predictions,
+                "metadata": metadata,
+            },
+        })
     except Exception as exc:  # noqa: BLE001
         result_queue.put({"status": "failed", "error": str(exc)})
 
@@ -421,8 +510,29 @@ class Handler(SimpleHTTPRequestHandler):
         state_code = str(payload.get("state_code", "")).strip().upper()
         property_type = str(payload.get("property_type", "Unknown")).strip() or "Unknown"
         from housing_pricing_estimator import DEFAULT_MODEL_NAME
-        model_name = str(payload.get("model_name", DEFAULT_MODEL_NAME)).strip() or DEFAULT_MODEL_NAME
-        target_months = normalize_month_list(payload.get("target_months") or payload.get("prediction_months") or [])
+        raw_prediction_requests = payload.get("prediction_requests")
+        prediction_requests: list[dict[str, object]] = []
+        if isinstance(raw_prediction_requests, list):
+            for item in raw_prediction_requests:
+                if not isinstance(item, dict):
+                    continue
+                raw_model = str(item.get("model_name") or item.get("model") or "").strip()
+                raw_months = item.get("target_months") or item.get("prediction_months") or []
+                months = normalize_month_list(raw_months)
+                if raw_model and months:
+                    prediction_requests.append({"model_name": raw_model, "target_months": months})
+
+        incoming_model_names = payload.get("model_names")
+        if prediction_requests:
+            raw_model_names = [str(request["model_name"]).strip() for request in prediction_requests]
+            target_months = normalize_month_list([month for request in prediction_requests for month in request["target_months"]])
+        elif isinstance(incoming_model_names, list):
+            raw_model_names = [str(model_name).strip() for model_name in incoming_model_names if str(model_name).strip()]
+            target_months = normalize_month_list(payload.get("target_months") or payload.get("prediction_months") or [])
+        else:
+            model_name = str(payload.get("model_name", DEFAULT_MODEL_NAME)).strip() or DEFAULT_MODEL_NAME
+            raw_model_names = [model_name]
+            target_months = normalize_month_list(payload.get("target_months") or payload.get("prediction_months") or [])
 
         try:
             horizon_months = int(payload.get("horizon_months", 1) or 1)
@@ -432,6 +542,9 @@ class Handler(SimpleHTTPRequestHandler):
 
         if not city or not state_code:
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": "city and state_code are required."})
+            return
+        if not raw_model_names:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Select at least one prediction model."})
             return
         if not target_months:
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Select at least one forecast month."})
@@ -456,23 +569,63 @@ class Handler(SimpleHTTPRequestHandler):
         try:
             from housing_pricing_estimator import normalize_model_name
 
-            model_name = normalize_model_name(model_name)
+            seen: set[str] = set()
+            model_names: list[str] = []
+            model_target_months: dict[str, list[str]] = {}
+            if len(raw_model_names) > 20:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Select no more than 20 prediction models."})
+                return
+            if prediction_requests:
+                for request in prediction_requests:
+                    normalized = normalize_model_name(str(request["model_name"]))
+                    months = normalize_month_list(request.get("target_months", []))
+                    if not months:
+                        continue
+                    if normalized not in seen:
+                        seen.add(normalized)
+                        model_names.append(normalized)
+                    model_target_months.setdefault(normalized, [])
+                    model_target_months[normalized] = sorted(set(model_target_months[normalized]) | set(months))
+            else:
+                for raw_model_name in raw_model_names:
+                    normalized = normalize_model_name(raw_model_name)
+                    if normalized in seen:
+                        continue
+                    seen.add(normalized)
+                    model_names.append(normalized)
+                model_target_months = {model_name: target_months for model_name in model_names}
         except Exception as exc:  # noqa: BLE001
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
             return
 
-        conflicts = existing_prediction_months_local(PREDICTIONS_CSV, city=city, state_code=state_code, property_type=property_type, prediction_dates=target_months)
+        conflicts: list[dict[str, str]] = []
+        for model_name, months in model_target_months.items():
+            conflicts.extend(existing_prediction_conflicts_local(
+                PREDICTIONS_CSV,
+                city=city,
+                state_code=state_code,
+                property_type=property_type,
+                prediction_dates=months,
+                model_names=[model_name],
+            ))
         if conflicts:
-            self._send_json(HTTPStatus.CONFLICT, {"error": "One or more selected months already have saved predictions.", "conflicting_months": conflicts})
+            self._send_json(
+                HTTPStatus.CONFLICT,
+                {
+                    "error": format_prediction_conflict_error(conflicts),
+                    "conflicts": conflicts,
+                },
+            )
             return
 
         job, created = JOBS.create_or_get_active_job(
             city=city,
             state_code=state_code,
             property_type=property_type,
-            model_name=model_name,
+            model_names=model_names,
             horizon_months=horizon_months,
             target_months=target_months,
+            model_target_months=model_target_months,
         )
         self._send_json(HTTPStatus.ACCEPTED if created else HTTPStatus.OK, _serialize_job(job))
 
@@ -494,10 +647,18 @@ class Handler(SimpleHTTPRequestHandler):
         state_code = _required_query_value(query, "state_code")
         property_type = _single_query_value(query, "property_type")
         prediction_date = _single_query_value(query, "prediction_date")
+        model_names = query.get("model_name") or query.get("model_names") or []
         if not city or not state_code:
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": "city and state_code are required."})
             return
-        removed = delete_predictions_local(PREDICTIONS_CSV, city=city, state_code=state_code, property_type=property_type, prediction_date=prediction_date)
+        removed = delete_predictions_local(
+            PREDICTIONS_CSV,
+            city=city,
+            state_code=state_code,
+            property_type=property_type,
+            prediction_date=prediction_date,
+            model_names=model_names,
+        )
         self._send_json(HTTPStatus.OK, {"removed": removed})
 
     def _handle_redfin_status(self) -> None:
@@ -587,9 +748,12 @@ def _serialize_job(job: PredictionJob) -> dict:
         "city": job.city,
         "state_code": job.state_code,
         "property_type": job.property_type,
-        "model_name": job.model_name,
+        "model_name": job.current_model_name or (job.model_names[0] if job.model_names else ""),
+        "model_names": job.model_names,
+        "completed_models": job.completed_models,
         "horizon_months": job.horizon_months,
         "target_months": job.target_months,
+        "model_target_months": job.model_target_months,
         "status": job.status,
         "started_at": job.started_at,
         "result": job.result,
@@ -774,11 +938,7 @@ def _required_query_value(query: dict[str, list[str]], key: str) -> str:
 
 
 
-def existing_prediction_months_local(output_path: str | Path, city: str, state_code: str, property_type: str | None = None, prediction_dates: list[str] | None = None) -> list[str]:
-    existing = read_prediction_csv_local(output_path)
-    if existing.empty:
-        return []
-
+def _prediction_match_mask(existing: pd.DataFrame, city: str, state_code: str, property_type: str | None = None) -> pd.Series:
     city_key = city.strip().casefold()
     state_key = state_code.strip().upper()
     mask = (
@@ -788,12 +948,65 @@ def existing_prediction_months_local(output_path: str | Path, city: str, state_c
     )
     if property_type:
         mask &= existing["property_type"].astype(str).str.strip() == property_type.strip()
+    return mask
 
-    existing_months = sorted({month_key(value) for value in existing.loc[mask, "prediction_date"].tolist() if month_key(value)})
-    wanted = set(normalize_month_list(prediction_dates or []))
-    if wanted:
-        existing_months = [month for month in existing_months if month in wanted]
-    return existing_months
+
+def existing_prediction_conflicts_local(
+    output_path: str | Path,
+    city: str,
+    state_code: str,
+    property_type: str | None = None,
+    prediction_dates: list[str] | None = None,
+    model_names: list[str] | None = None,
+) -> list[dict[str, str]]:
+    existing = read_prediction_csv_local(output_path)
+    if existing.empty:
+        return []
+
+    mask = _prediction_match_mask(existing, city=city, state_code=state_code, property_type=property_type)
+    wanted_months = set(normalize_month_list(prediction_dates or []))
+    if wanted_months:
+        mask &= existing["prediction_date"].map(month_key).isin(wanted_months)
+
+    normalized_models = {str(model).strip().lower().replace("-", "_").replace(" ", "_") for model in (model_names or []) if str(model).strip()}
+    if normalized_models and "model_name" in existing.columns:
+        mask &= existing["model_name"].astype(str).str.strip().str.lower().str.replace("-", "_", regex=False).str.replace(" ", "_", regex=False).isin(normalized_models)
+
+    conflicts: list[dict[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    for _, row in existing.loc[mask].iterrows():
+        period = month_key(row.get("prediction_date", ""))
+        model_name = str(row.get("model_name", "")).strip().lower().replace("-", "_").replace(" ", "_")
+        if not period or not model_name:
+            continue
+        key = (period, model_name)
+        if key in seen:
+            continue
+        seen.add(key)
+        conflicts.append({"prediction_date": period, "model_name": model_name})
+
+    conflicts.sort(key=lambda item: (item["prediction_date"], item["model_name"]))
+    return conflicts
+
+
+def format_prediction_conflict_error(conflicts: list[dict[str, str]]) -> str:
+    if not conflicts:
+        return "A prediction already exists for the requested model and month."
+    shown = [f"{item['model_name']} for {item['prediction_date']}" for item in conflicts[:5]]
+    extra = f" and {len(conflicts) - len(shown)} more" if len(conflicts) > len(shown) else ""
+    return "Prediction already exists for " + ", ".join(shown) + extra + ". Delete the existing prediction before generating it again."
+
+
+def existing_prediction_months_local(output_path: str | Path, city: str, state_code: str, property_type: str | None = None, prediction_dates: list[str] | None = None, model_names: list[str] | None = None) -> list[str]:
+    conflicts = existing_prediction_conflicts_local(
+        output_path,
+        city=city,
+        state_code=state_code,
+        property_type=property_type,
+        prediction_dates=prediction_dates,
+        model_names=model_names,
+    )
+    return sorted({item["prediction_date"] for item in conflicts})
 
 
 def city_prediction_exists_local(output_path: str | Path, city: str, state_code: str, property_type: str | None = None) -> bool:
@@ -806,12 +1019,19 @@ def read_prediction_csv_local(output_path: str | Path) -> pd.DataFrame:
         return pd.DataFrame(
             columns=[
                 "city", "state_code", "property_type", "prediction_date", "predicted_median_sale_price",
-                "model_name", "is_prediction", "source_last_period", "generated_at",
+                "predicted_median_sale_price_yoy", "model_name", "is_prediction", "source_last_period", "generated_at",
             ]
         )
 
     df = pd.read_csv(output)
     df.columns = [str(col).strip().lower() for col in df.columns]
+    required_cols = [
+        "city", "state_code", "property_type", "prediction_date", "predicted_median_sale_price",
+        "predicted_median_sale_price_yoy", "model_name", "is_prediction", "source_last_period", "generated_at",
+    ]
+    for col in required_cols:
+        if col not in df.columns:
+            df[col] = ""
     return df
 
 
@@ -821,7 +1041,7 @@ def write_prediction_csv_local(df: pd.DataFrame, output_path: str | Path) -> Pat
     output.parent.mkdir(parents=True, exist_ok=True)
     ordered_cols = [
         "city", "state_code", "property_type", "prediction_date", "predicted_median_sale_price",
-        "model_name", "is_prediction", "source_last_period", "generated_at",
+        "predicted_median_sale_price_yoy", "model_name", "is_prediction", "source_last_period", "generated_at",
     ]
     writable = df.copy()
     for col in ordered_cols:
@@ -833,7 +1053,7 @@ def write_prediction_csv_local(df: pd.DataFrame, output_path: str | Path) -> Pat
 
 
 
-def delete_predictions_local(output_path: str | Path, city: str, state_code: str, property_type: str | None = None, prediction_date: str | None = None) -> int:
+def delete_predictions_local(output_path: str | Path, city: str, state_code: str, property_type: str | None = None, prediction_date: str | None = None, model_names: list[str] | None = None) -> int:
     existing = read_prediction_csv_local(output_path)
     if existing.empty:
         return 0
@@ -849,6 +1069,10 @@ def delete_predictions_local(output_path: str | Path, city: str, state_code: str
         mask &= existing["property_type"].astype(str).str.strip() == property_type.strip()
     if prediction_date:
         mask &= existing["prediction_date"].map(month_key) == month_key(prediction_date)
+    if model_names and "model_name" in existing.columns:
+        normalized_models = {str(model).strip().lower() for model in model_names if str(model).strip()}
+        if normalized_models:
+            mask &= existing["model_name"].astype(str).str.strip().str.lower().isin(normalized_models)
 
     removed = int(mask.sum())
     if removed:

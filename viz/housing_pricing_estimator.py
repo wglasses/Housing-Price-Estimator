@@ -1113,6 +1113,23 @@ def build_prediction_frame(
     forecast_times = pd.date_range(start=start_date, periods=len(forecast_values), freq="MS")
     generated_at = pd.Timestamp.utcnow().strftime("%Y-%m-%d %H:%M:%S UTC")
 
+    historical_by_month = {
+        pd.Timestamp(row.period_begin).to_period("M").to_timestamp(): float(row.median_sale_price)
+        for row in series_df[["period_begin", "median_sale_price"]].itertuples(index=False)
+        if pd.notna(row.period_begin) and np.isfinite(float(row.median_sale_price))
+    }
+    forecast_by_month = {
+        pd.Timestamp(month).to_period("M").to_timestamp(): float(value)
+        for month, value in zip(forecast_times, forecast_values.astype(float))
+        if np.isfinite(float(value))
+    }
+    yoy_values: list[float] = []
+    for month, value in zip(forecast_times, forecast_values.astype(float)):
+        month_key = pd.Timestamp(month).to_period("M").to_timestamp()
+        prior_year_key = (month_key - pd.DateOffset(months=12)).to_period("M").to_timestamp()
+        prior_value = forecast_by_month.get(prior_year_key, historical_by_month.get(prior_year_key, np.nan))
+        yoy_values.append(float(value / prior_value - 1.0) if np.isfinite(prior_value) and abs(prior_value) > 1e-9 else np.nan)
+
     predictions_df = pd.DataFrame(
         {
             "city": city_name,
@@ -1120,6 +1137,7 @@ def build_prediction_frame(
             "property_type": property_type,
             "prediction_date": forecast_times.strftime("%Y-%m-%d"),
             "predicted_median_sale_price": np.round(forecast_values.astype(float), 2),
+            "predicted_median_sale_price_yoy": np.round(np.asarray(yoy_values, dtype=float), 6),
             "model_name": normalized_model_name,
             "is_prediction": True,
             "source_last_period": source_last_period_key,
@@ -1200,6 +1218,7 @@ def read_prediction_csv(output_path: str | Path) -> pd.DataFrame:
                 "property_type",
                 "prediction_date",
                 "predicted_median_sale_price",
+                "predicted_median_sale_price_yoy",
                 "model_name",
                 "is_prediction",
                 "source_last_period",
@@ -1214,6 +1233,8 @@ def read_prediction_csv(output_path: str | Path) -> pd.DataFrame:
             existing[column] = ""
     if "predicted_median_sale_price" not in existing.columns:
         existing["predicted_median_sale_price"] = np.nan
+    if "predicted_median_sale_price_yoy" not in existing.columns:
+        existing["predicted_median_sale_price_yoy"] = np.nan
     if "is_prediction" not in existing.columns:
         existing["is_prediction"] = True
     return existing
@@ -1228,6 +1249,7 @@ def write_prediction_csv(df: pd.DataFrame, output_path: str | Path) -> Path:
         "property_type",
         "prediction_date",
         "predicted_median_sale_price",
+        "predicted_median_sale_price_yoy",
         "model_name",
         "is_prediction",
         "source_last_period",
@@ -1248,33 +1270,39 @@ def upsert_predictions(output_path: str | Path, predictions_df: pd.DataFrame) ->
         return write_prediction_csv(predictions_df, output_path)
 
     existing = existing.copy()
-    existing["_city_key"] = existing["city"].astype(str).str.strip().str.casefold()
-    existing["_state_key"] = existing["state_code"].astype(str).str.strip().str.upper()
-    existing["_property_key"] = existing["property_type"].astype(str).str.strip()
-    existing["_prediction_key"] = existing["prediction_date"].map(normalize_month_key)
-
-    replace_keys = {
+    existing_keys = {
         (
             clean_text(row["city"]).casefold(),
             clean_text(row["state_code"]).upper(),
             clean_text(row["property_type"]),
             normalize_month_key(row["prediction_date"]),
+            clean_text(row["model_name"]).lower().replace("-", "_").replace(" ", "_"),
         )
-        for _, row in predictions_df.iterrows()
+        for _, row in existing.iterrows()
     }
 
-    existing = existing[
-        ~existing.apply(
-            lambda row: (
-                row["_city_key"],
-                row["_state_key"],
-                row["_property_key"],
-                row["_prediction_key"],
-            ) in replace_keys,
-            axis=1,
+    incoming_key_list = [
+        (
+            clean_text(row["city"]).casefold(),
+            clean_text(row["state_code"]).upper(),
+            clean_text(row["property_type"]),
+            normalize_month_key(row["prediction_date"]),
+            clean_text(row["model_name"]).lower().replace("-", "_").replace(" ", "_"),
         )
-    ].copy()
-    existing = existing.drop(columns=["_city_key", "_state_key", "_property_key", "_prediction_key"], errors="ignore")
+        for _, row in predictions_df.iterrows()
+    ]
+    incoming_keys = set(incoming_key_list)
+    if len(incoming_keys) != len(incoming_key_list):
+        raise ValueError("Duplicate prediction rows were generated for the same city, month, and model.")
+
+    conflicts = sorted(existing_keys & incoming_keys, key=lambda item: (item[3], item[4], item[1], item[0]))
+    if conflicts:
+        shown = [f"{model} for {period}" for _, _, _, period, model in conflicts[:5]]
+        extra = f" and {len(conflicts) - len(shown)} more" if len(conflicts) > len(shown) else ""
+        raise ValueError(
+            "Prediction already exists for " + ", ".join(shown) + extra +
+            ". Delete the existing prediction before generating it again."
+        )
 
     combined = pd.concat([existing, predictions_df], ignore_index=True)
     return write_prediction_csv(combined, output_path)
@@ -1359,6 +1387,60 @@ def generate_city_predictions(
             for key, value in first_prediction.items()
         },
         "metadata": metadata,
+    }
+
+
+
+def generate_city_predictions_for_models(
+    input_path: str | Path | None,
+    output_path: str | Path,
+    city: str,
+    state_code: str,
+    property_type: str | None = None,
+    horizon_months: int = DEFAULT_HORIZON_MONTHS,
+    model_names: Iterable[str] | None = None,
+    target_months: Sequence[object] | None = None,
+) -> dict[str, object]:
+    resolved_model_names: list[str] = []
+    seen: set[str] = set()
+    for model_name in (model_names or [DEFAULT_MODEL_NAME]):
+        if not clean_text(model_name):
+            continue
+        normalized = normalize_model_name(model_name)
+        if normalized in seen:
+            continue
+        seen.add(normalized)
+        resolved_model_names.append(normalized)
+    if not resolved_model_names:
+        resolved_model_names = [normalize_model_name(DEFAULT_MODEL_NAME)]
+
+    results: list[dict[str, object]] = []
+    for model_name in resolved_model_names:
+        results.append(generate_city_predictions(
+            input_path=input_path,
+            output_path=output_path,
+            city=city,
+            state_code=state_code,
+            property_type=property_type,
+            horizon_months=horizon_months,
+            model_name=model_name,
+            target_months=target_months,
+        ))
+
+    all_predictions: list[dict[str, object]] = []
+    for result in results:
+        generated = result.get("predictions")
+        if isinstance(generated, list):
+            all_predictions.extend(generated)
+        elif result.get("prediction"):
+            all_predictions.append(result["prediction"])
+
+    return {
+        "saved_to": str(results[-1]["saved_to"]),
+        "prediction_count": len(all_predictions),
+        "model_count": len(results),
+        "predictions": all_predictions,
+        "metadata": [result.get("metadata", {}) for result in results],
     }
 
 def run_predictions(

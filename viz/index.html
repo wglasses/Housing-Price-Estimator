@@ -13,7 +13,7 @@
   <div class="page">
     <h1>Housing Pricing Estimator</h1>
     <p class="sub">
-      Map colors show <strong>median sale price year-over-year change</strong>. Historical months use actual data, and forecast months use the saved
+      Map colors show <strong>median sale price year-over-year change</strong>. Historical months use actual data, and prediction months use the saved
       <strong>predicted median sale price YoY change</strong> for the selected model. The default Hybrid Ensemble blends multiple regressors with recent validation weighting.
     </p>
 
@@ -39,7 +39,7 @@
           <div class="toolbar">
             <div class="toolbar-copy">
               <div id="map-title" class="toolbar-title">United States</div>
-              <div id="toolbar-note" class="toolbar-note">State click = county view with city dots. Color = median sale price YoY change.</div>
+              <div id="toolbar-note" class="toolbar-note">Click a state. Color = YoY.</div>
             </div>
             <div class="toolbar-actions redfin-fetch-actions">
               <div class="redfin-fetch-buttons">
@@ -135,7 +135,7 @@
     <div class="card modal-panel" role="dialog" aria-modal="true" aria-labelledby="predictionModalTitle">
       <div class="modal-head">
         <div class="panel-head compact-head">
-          <h2 id="predictionModalTitle">City prediction</h2>
+          <h2 id="predictionModalTitle">Manage predictions</h2>
         </div>
         <button id="closePredictionModalBtn" class="modal-close-btn" type="button" aria-label="Close prediction modal">×</button>
       </div>
@@ -147,25 +147,41 @@
           <section class="prediction-create-pane" aria-label="Create prediction">
             <div class="prediction-pane-title">Create prediction</div>
 
-            <div class="prediction-field-picker prediction-month-picker">
-              <label>Forecast months</label>
-              <div id="predictionMonthOptions" class="prediction-month-options" aria-label="Forecast months"></div>
-              <div class="small prediction-month-help">Choose one or more months from the next 12 available forecast months.</div>
-            </div>
+            <div class="prediction-create-scroll">
+              <div class="prediction-top-grid">
+                <div class="prediction-field-picker prediction-month-picker">
+                  <label class="prediction-field-label">Prediction months <span class="field-help-icon" tabindex="0" aria-label="Prediction months help" data-help="Pick the forecast month or months to create predictions for. Closed view shows only your selected months; open it to see saved-model counts for each month.">?</span></label>
+                  <div id="predictionMonthOptions" class="prediction-month-options" aria-label="Prediction months"></div>
+                  <div class="small prediction-month-help">Choose one or more prediction months to include in this prediction run.</div>
+                </div>
 
-            <div class="prediction-field-picker prediction-model-picker">
-              <label for="predictionModelSelect">Prediction model</label>
-              <select id="predictionModelSelect" aria-label="Prediction model" disabled>
-                <option value="">Loading models…</option>
-              </select>
-            </div>
+                <div class="prediction-field-picker prediction-priority-picker">
+                  <label for="predictionDisplayModelSelect" class="prediction-field-label">Model displayed on map <span class="field-help-icon" tabindex="0" aria-label="Model displayed on map help" data-help="Controls which saved model drives the map color, city dot data, and selected-city prediction details. For multiple months, it is editable only when all selected months currently share the same displayed model.">?</span></label>
+                  <select id="predictionDisplayModelSelect" aria-label="Model displayed on map" disabled>
+                    <option value="">Select prediction models first</option>
+                  </select>
+                  <div class="small prediction-model-help">This model is used for city dots, county/state coloring, and selected-city details when several models have predictions for the same month.</div>
+                </div>
+              </div>
 
-            <div id="cityPredictionStatus" class="prediction-status">No prediction saved yet.</div>
+              <div class="prediction-field-picker prediction-model-picker">
+                <label class="prediction-field-label">Prediction models <span class="field-help-icon" tabindex="0" aria-label="Prediction models help" data-help="Choose one or more models to generate. Existing city/month/model predictions are skipped automatically, and a model is disabled only when every selected month already has that model.">?</span></label>
+                <div id="predictionModelOptions" class="prediction-model-options" aria-label="Prediction models">
+                  <div class="small">Loading models…</div>
+                </div>
+                <div class="small prediction-model-help">Choose one or more prediction models to include in this prediction run.</div>
+              </div>
+
+              <div id="cityPredictionStatus" class="prediction-status">No prediction saved yet.</div>
+            </div>
 
             <div class="prediction-actions">
-              <button id="predictBtn" type="button">Generate prediction</button>
-              <button id="cancelPredictionBtn" type="button" hidden>Cancel</button>
-              <button id="removePredictionBtn" type="button" hidden>Remove prediction</button>
+              <div class="prediction-action-buttons">
+                <button id="predictBtn" type="button">Generate predictions</button>
+                <button id="cancelPredictionBtn" type="button" hidden>Cancel</button>
+                <button id="removePredictionBtn" type="button" hidden>Remove selected predictions</button>
+              </div>
+              <div id="predictionValidation" class="prediction-validation" role="alert" aria-live="polite" hidden></div>
             </div>
           </section>
 
