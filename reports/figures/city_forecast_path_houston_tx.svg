@@ -1,133 +1,135 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="820" viewBox="0 0 1400 820">
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="900" viewBox="0 0 1400 900">
 <rect width="100%" height="100%" fill="#ffffff"/>
-<text x="700.00" y="36.00" fill="#111827" font-size="24" font-family="Segoe UI, Arial, sans-serif" text-anchor="middle" font-weight="700">Houston, TX: in-sample baseline + forecast paths</text>
-<text x="700.00" y="62.00" fill="#111827" font-size="13" font-family="Segoe UI, Arial, sans-serif" text-anchor="middle" font-weight="400">Actuals + in-sample test predictions + future forecasts</text>
-<line x1="90.00" y1="90.00" x2="90.00" y2="700.00" stroke="#111827" stroke-width="1.4"/>
-<line x1="90.00" y1="700.00" x2="1360.00" y2="700.00" stroke="#111827" stroke-width="1.4"/>
-<line x1="90.00" y1="700.00" x2="1360.00" y2="700.00" stroke="#e5e7eb" stroke-width="1.0"/>
-<text x="80.00" y="704.00" fill="#111827" font-size="11" font-family="Segoe UI, Arial, sans-serif" text-anchor="end" font-weight="400">$310,200</text>
-<line x1="90.00" y1="578.00" x2="1360.00" y2="578.00" stroke="#e5e7eb" stroke-width="1.0"/>
-<text x="80.00" y="582.00" fill="#111827" font-size="11" font-family="Segoe UI, Arial, sans-serif" text-anchor="end" font-weight="400">$349,710</text>
-<line x1="90.00" y1="456.00" x2="1360.00" y2="456.00" stroke="#e5e7eb" stroke-width="1.0"/>
-<text x="80.00" y="460.00" fill="#111827" font-size="11" font-family="Segoe UI, Arial, sans-serif" text-anchor="end" font-weight="400">$389,220</text>
-<line x1="90.00" y1="334.00" x2="1360.00" y2="334.00" stroke="#e5e7eb" stroke-width="1.0"/>
-<text x="80.00" y="338.00" fill="#111827" font-size="11" font-family="Segoe UI, Arial, sans-serif" text-anchor="end" font-weight="400">$428,730</text>
-<line x1="90.00" y1="212.00" x2="1360.00" y2="212.00" stroke="#e5e7eb" stroke-width="1.0"/>
-<text x="80.00" y="216.00" fill="#111827" font-size="11" font-family="Segoe UI, Arial, sans-serif" text-anchor="end" font-weight="400">$468,240</text>
-<line x1="90.00" y1="90.00" x2="1360.00" y2="90.00" stroke="#e5e7eb" stroke-width="1.0"/>
-<text x="80.00" y="94.00" fill="#111827" font-size="11" font-family="Segoe UI, Arial, sans-serif" text-anchor="end" font-weight="400">$507,750</text>
-<text x="90.00" y="728.00" fill="#111827" font-size="10" font-family="Segoe UI, Arial, sans-serif" text-anchor="middle" font-weight="400">25-08</text>
-<text x="301.67" y="728.00" fill="#111827" font-size="10" font-family="Segoe UI, Arial, sans-serif" text-anchor="middle" font-weight="400">25-10</text>
-<text x="513.33" y="728.00" fill="#111827" font-size="10" font-family="Segoe UI, Arial, sans-serif" text-anchor="middle" font-weight="400">25-12</text>
-<text x="725.00" y="728.00" fill="#111827" font-size="10" font-family="Segoe UI, Arial, sans-serif" text-anchor="middle" font-weight="400">26-02</text>
-<line x1="936.67" y1="90.00" x2="936.67" y2="700.00" stroke="#fef3c7" stroke-width="1.0"/>
-<text x="936.67" y="728.00" fill="#111827" font-size="10" font-family="Segoe UI, Arial, sans-serif" text-anchor="middle" font-weight="400">26-04</text>
-<line x1="1042.50" y1="90.00" x2="1042.50" y2="700.00" stroke="#fef3c7" stroke-width="1.0"/>
-<text x="1042.50" y="728.00" fill="#111827" font-size="10" font-family="Segoe UI, Arial, sans-serif" text-anchor="middle" font-weight="400">26-05</text>
-<line x1="1148.33" y1="90.00" x2="1148.33" y2="700.00" stroke="#fef3c7" stroke-width="1.0"/>
-<text x="1148.33" y="728.00" fill="#111827" font-size="10" font-family="Segoe UI, Arial, sans-serif" text-anchor="middle" font-weight="400">26-06</text>
-<line x1="1254.17" y1="90.00" x2="1254.17" y2="700.00" stroke="#fef3c7" stroke-width="1.0"/>
-<text x="1254.17" y="728.00" fill="#111827" font-size="10" font-family="Segoe UI, Arial, sans-serif" text-anchor="middle" font-weight="400">26-07</text>
-<line x1="1360.00" y1="90.00" x2="1360.00" y2="700.00" stroke="#fef3c7" stroke-width="1.0"/>
-<text x="1360.00" y="728.00" fill="#111827" font-size="10" font-family="Segoe UI, Arial, sans-serif" text-anchor="middle" font-weight="400">26-08</text>
-<line x1="883.75" y1="90.00" x2="883.75" y2="700.00" stroke="#9ca3af" stroke-width="1.2" stroke-dasharray="6 5"/>
-<text x="891.75" y="108.00" fill="#111827" font-size="10" font-family="Segoe UI, Arial, sans-serif" text-anchor="start" font-weight="400">Forecast starts</text>
-<path d="M 90.00 504.93 L 195.83 546.23 L 301.67 546.23 L 407.50 515.50 L 513.33 597.18 L 619.17 592.54 L 725.00 561.67 L 830.83 546.38" fill="none" stroke="#111827" stroke-width="2.8"/>
-<circle cx="90.00" cy="504.93" r="4.20" fill="#111827"/>
-<circle cx="195.83" cy="546.23" r="4.20" fill="#111827"/>
-<circle cx="301.67" cy="546.23" r="4.20" fill="#111827"/>
-<circle cx="407.50" cy="515.50" r="4.20" fill="#111827"/>
-<circle cx="513.33" cy="597.18" r="4.20" fill="#111827"/>
-<circle cx="619.17" cy="592.54" r="4.20" fill="#111827"/>
-<circle cx="725.00" cy="561.67" r="4.20" fill="#111827"/>
-<circle cx="830.83" cy="546.38" r="4.20" fill="#111827"/>
-<line x1="830.83" y1="546.38" x2="936.67" y2="517.75" stroke="#0f766e" stroke-width="1.0" stroke-dasharray="4 4"/>
-<path d="M 936.67 517.75 L 1042.50 509.64 L 1148.33 503.63 L 1254.17 510.56 L 1360.00 536.27" fill="none" stroke="#0f766e" stroke-width="2.2"/>
-<circle cx="936.67" cy="517.75" r="3.40" fill="#0f766e"/>
-<circle cx="1042.50" cy="509.64" r="3.40" fill="#0f766e"/>
-<circle cx="1148.33" cy="503.63" r="3.40" fill="#0f766e"/>
-<circle cx="1254.17" cy="510.56" r="3.40" fill="#0f766e"/>
-<circle cx="1360.00" cy="536.27" r="3.40" fill="#0f766e"/>
-<line x1="830.83" y1="546.38" x2="936.67" y2="526.78" stroke="#2563eb" stroke-width="1.0" stroke-dasharray="4 4"/>
-<path d="M 936.67 526.78 L 1042.50 519.86 L 1148.33 518.05 L 1254.17 520.89 L 1360.00 520.38" fill="none" stroke="#2563eb" stroke-width="2.2"/>
-<circle cx="936.67" cy="526.78" r="3.40" fill="#2563eb"/>
-<circle cx="1042.50" cy="519.86" r="3.40" fill="#2563eb"/>
-<circle cx="1148.33" cy="518.05" r="3.40" fill="#2563eb"/>
-<circle cx="1254.17" cy="520.89" r="3.40" fill="#2563eb"/>
-<circle cx="1360.00" cy="520.38" r="3.40" fill="#2563eb"/>
-<line x1="90.00" y1="504.93" x2="301.67" y2="534.32" stroke="#7c3aed" stroke-width="1.0" stroke-dasharray="6 4"/>
-<path d="M 301.67 534.32 L 407.50 541.45 L 513.33 518.75 L 619.17 585.00 L 725.00 553.61 L 830.83 545.35" fill="none" stroke="#7c3aed" stroke-width="1.8" stroke-dasharray="6 4"/>
-<circle cx="301.67" cy="534.32" r="2.60" fill="#7c3aed"/>
-<circle cx="407.50" cy="541.45" r="2.60" fill="#7c3aed"/>
-<circle cx="513.33" cy="518.75" r="2.60" fill="#7c3aed"/>
-<circle cx="619.17" cy="585.00" r="2.60" fill="#7c3aed"/>
-<circle cx="725.00" cy="553.61" r="2.60" fill="#7c3aed"/>
-<circle cx="830.83" cy="545.35" r="2.60" fill="#7c3aed"/>
-<line x1="830.83" y1="545.35" x2="936.67" y2="541.15" stroke="#7c3aed" stroke-width="1.0" stroke-dasharray="4 4"/>
-<path d="M 936.67 541.15 L 1042.50 521.89 L 1148.33 490.98 L 1254.17 496.89 L 1360.00 492.42" fill="none" stroke="#7c3aed" stroke-width="2.2"/>
-<circle cx="936.67" cy="541.15" r="3.40" fill="#7c3aed"/>
-<circle cx="1042.50" cy="521.89" r="3.40" fill="#7c3aed"/>
-<circle cx="1148.33" cy="490.98" r="3.40" fill="#7c3aed"/>
-<circle cx="1254.17" cy="496.89" r="3.40" fill="#7c3aed"/>
-<circle cx="1360.00" cy="492.42" r="3.40" fill="#7c3aed"/>
-<line x1="90.00" y1="504.93" x2="301.67" y2="459.43" stroke="#dc2626" stroke-width="1.0" stroke-dasharray="6 4"/>
-<path d="M 301.67 459.43 L 407.50 463.30 L 513.33 541.25 L 619.17 573.49 L 725.00 424.87 L 830.83 384.45" fill="none" stroke="#dc2626" stroke-width="1.8" stroke-dasharray="6 4"/>
-<circle cx="301.67" cy="459.43" r="2.60" fill="#dc2626"/>
-<circle cx="407.50" cy="463.30" r="2.60" fill="#dc2626"/>
-<circle cx="513.33" cy="541.25" r="2.60" fill="#dc2626"/>
-<circle cx="619.17" cy="573.49" r="2.60" fill="#dc2626"/>
-<circle cx="725.00" cy="424.87" r="2.60" fill="#dc2626"/>
-<circle cx="830.83" cy="384.45" r="2.60" fill="#dc2626"/>
-<line x1="830.83" y1="384.45" x2="936.67" y2="362.00" stroke="#dc2626" stroke-width="1.0" stroke-dasharray="4 4"/>
-<path d="M 936.67 362.00 L 1042.50 364.61 L 1148.33 359.81 L 1254.17 353.39 L 1360.00 351.22" fill="none" stroke="#dc2626" stroke-width="2.2"/>
-<circle cx="936.67" cy="362.00" r="3.40" fill="#dc2626"/>
-<circle cx="1042.50" cy="364.61" r="3.40" fill="#dc2626"/>
-<circle cx="1148.33" cy="359.81" r="3.40" fill="#dc2626"/>
-<circle cx="1254.17" cy="353.39" r="3.40" fill="#dc2626"/>
-<circle cx="1360.00" cy="351.22" r="3.40" fill="#dc2626"/>
-<line x1="90.00" y1="504.93" x2="301.67" y2="402.57" stroke="#d97706" stroke-width="1.0" stroke-dasharray="6 4"/>
-<path d="M 301.67 402.57 L 407.50 413.62 L 513.33 495.02 L 619.17 519.55 L 725.00 400.56 L 830.83 296.88" fill="none" stroke="#d97706" stroke-width="1.8" stroke-dasharray="6 4"/>
-<circle cx="301.67" cy="402.57" r="2.60" fill="#d97706"/>
-<circle cx="407.50" cy="413.62" r="2.60" fill="#d97706"/>
-<circle cx="513.33" cy="495.02" r="2.60" fill="#d97706"/>
-<circle cx="619.17" cy="519.55" r="2.60" fill="#d97706"/>
-<circle cx="725.00" cy="400.56" r="2.60" fill="#d97706"/>
-<circle cx="830.83" cy="296.88" r="2.60" fill="#d97706"/>
-<line x1="830.83" y1="296.88" x2="936.67" y2="224.28" stroke="#d97706" stroke-width="1.0" stroke-dasharray="4 4"/>
-<path d="M 936.67 224.28 L 1042.50 205.73 L 1148.33 178.75 L 1254.17 190.34 L 1360.00 213.25" fill="none" stroke="#d97706" stroke-width="2.2"/>
-<circle cx="936.67" cy="224.28" r="3.40" fill="#d97706"/>
-<circle cx="1042.50" cy="205.73" r="3.40" fill="#d97706"/>
-<circle cx="1148.33" cy="178.75" r="3.40" fill="#d97706"/>
-<circle cx="1254.17" cy="190.34" r="3.40" fill="#d97706"/>
-<circle cx="1360.00" cy="213.25" r="3.40" fill="#d97706"/>
-<line x1="90.00" y1="504.93" x2="301.67" y2="538.13" stroke="#6b7280" stroke-width="1.0" stroke-dasharray="6 4"/>
-<path d="M 301.67 538.13 L 407.50 577.10 L 513.33 530.79 L 619.17 638.86 L 725.00 577.10 L 830.83 515.35" fill="none" stroke="#6b7280" stroke-width="1.8" stroke-dasharray="6 4"/>
-<circle cx="301.67" cy="538.13" r="2.60" fill="#6b7280"/>
-<circle cx="407.50" cy="577.10" r="2.60" fill="#6b7280"/>
-<circle cx="513.33" cy="530.79" r="2.60" fill="#6b7280"/>
-<circle cx="619.17" cy="638.86" r="2.60" fill="#6b7280"/>
-<circle cx="725.00" cy="577.10" r="2.60" fill="#6b7280"/>
-<circle cx="830.83" cy="515.35" r="2.60" fill="#6b7280"/>
-<line x1="830.83" y1="515.35" x2="936.67" y2="544.27" stroke="#6b7280" stroke-width="1.0" stroke-dasharray="4 4"/>
-<path d="M 936.67 544.27 L 1042.50 546.23 L 1148.33 453.59 L 1254.17 530.79 L 1360.00 504.93" fill="none" stroke="#6b7280" stroke-width="2.2"/>
-<circle cx="936.67" cy="544.27" r="3.40" fill="#6b7280"/>
-<circle cx="1042.50" cy="546.23" r="3.40" fill="#6b7280"/>
-<circle cx="1148.33" cy="453.59" r="3.40" fill="#6b7280"/>
-<circle cx="1254.17" cy="530.79" r="3.40" fill="#6b7280"/>
-<circle cx="1360.00" cy="504.93" r="3.40" fill="#6b7280"/>
-<line x1="98.00" y1="72.00" x2="118.00" y2="72.00" stroke="#111827" stroke-width="2.6"/>
-<text x="126.00" y="76.00" fill="#111827" font-size="11" font-family="Segoe UI, Arial, sans-serif" text-anchor="start" font-weight="400">Actual (in-sample)</text>
-<line x1="398.00" y1="72.00" x2="418.00" y2="72.00" stroke="#0f766e" stroke-width="2.6"/>
-<text x="426.00" y="76.00" fill="#111827" font-size="11" font-family="Segoe UI, Arial, sans-serif" text-anchor="start" font-weight="400">Hybrid Ensemble</text>
-<line x1="698.00" y1="72.00" x2="718.00" y2="72.00" stroke="#2563eb" stroke-width="2.6"/>
-<text x="726.00" y="76.00" fill="#111827" font-size="11" font-family="Segoe UI, Arial, sans-serif" text-anchor="start" font-weight="400">DLinear</text>
-<line x1="998.00" y1="72.00" x2="1018.00" y2="72.00" stroke="#7c3aed" stroke-width="2.6"/>
-<text x="1026.00" y="76.00" fill="#111827" font-size="11" font-family="Segoe UI, Arial, sans-serif" text-anchor="start" font-weight="400">Linear Regression</text>
-<line x1="98.00" y1="94.00" x2="118.00" y2="94.00" stroke="#dc2626" stroke-width="2.6"/>
-<text x="126.00" y="98.00" fill="#111827" font-size="11" font-family="Segoe UI, Arial, sans-serif" text-anchor="start" font-weight="400">Random Forest</text>
-<line x1="398.00" y1="94.00" x2="418.00" y2="94.00" stroke="#d97706" stroke-width="2.6"/>
-<text x="426.00" y="98.00" fill="#111827" font-size="11" font-family="Segoe UI, Arial, sans-serif" text-anchor="start" font-weight="400">XGBoost</text>
-<line x1="698.00" y1="94.00" x2="718.00" y2="94.00" stroke="#6b7280" stroke-width="2.6"/>
-<text x="726.00" y="98.00" fill="#111827" font-size="11" font-family="Segoe UI, Arial, sans-serif" text-anchor="start" font-weight="400">Seasonal Naive</text>
-<text x="700.00" y="800.00" fill="#111827" font-size="12" font-family="Segoe UI, Arial, sans-serif" text-anchor="middle" font-weight="400">Solid lines: future forecast. Dashed lines: in-sample one-step test predictions.</text>
+<text x="700.00" y="50.00" fill="#111827" font-size="42px" font-family="Segoe UI, Arial, sans-serif" text-anchor="middle" font-weight="700" fill-opacity="1.0">Houston, TX: in-sample baseline + forecast paths</text>
+<line x1="140.00" y1="120.00" x2="140.00" y2="760.00" stroke="#111827" stroke-width="3.0"/>
+<line x1="140.00" y1="760.00" x2="1340.00" y2="760.00" stroke="#111827" stroke-width="3.0"/>
+<line x1="140.00" y1="760.00" x2="1340.00" y2="760.00" stroke="#e5e7eb" stroke-width="1.5"/>
+<text x="120.00" y="768.00" fill="#111827" font-size="20px" font-family="Segoe UI, Arial, sans-serif" text-anchor="end" font-weight="400" fill-opacity="1.0">$310,200</text>
+<line x1="140.00" y1="632.00" x2="1340.00" y2="632.00" stroke="#e5e7eb" stroke-width="1.5"/>
+<text x="120.00" y="640.00" fill="#111827" font-size="20px" font-family="Segoe UI, Arial, sans-serif" text-anchor="end" font-weight="400" fill-opacity="1.0">$349,710</text>
+<line x1="140.00" y1="504.00" x2="1340.00" y2="504.00" stroke="#e5e7eb" stroke-width="1.5"/>
+<text x="120.00" y="512.00" fill="#111827" font-size="20px" font-family="Segoe UI, Arial, sans-serif" text-anchor="end" font-weight="400" fill-opacity="1.0">$389,220</text>
+<line x1="140.00" y1="376.00" x2="1340.00" y2="376.00" stroke="#e5e7eb" stroke-width="1.5"/>
+<text x="120.00" y="384.00" fill="#111827" font-size="20px" font-family="Segoe UI, Arial, sans-serif" text-anchor="end" font-weight="400" fill-opacity="1.0">$428,730</text>
+<line x1="140.00" y1="248.00" x2="1340.00" y2="248.00" stroke="#e5e7eb" stroke-width="1.5"/>
+<text x="120.00" y="256.00" fill="#111827" font-size="20px" font-family="Segoe UI, Arial, sans-serif" text-anchor="end" font-weight="400" fill-opacity="1.0">$468,240</text>
+<line x1="140.00" y1="120.00" x2="1340.00" y2="120.00" stroke="#e5e7eb" stroke-width="1.5"/>
+<text x="120.00" y="128.00" fill="#111827" font-size="20px" font-family="Segoe UI, Arial, sans-serif" text-anchor="end" font-weight="400" fill-opacity="1.0">$507,750</text>
+<text x="140.00" y="805.00" fill="#111827" font-size="22px" font-family="Segoe UI, Arial, sans-serif" text-anchor="middle" font-weight="600" fill-opacity="1.0">25-08</text>
+<text x="240.00" y="805.00" fill="#111827" font-size="22px" font-family="Segoe UI, Arial, sans-serif" text-anchor="middle" font-weight="600" fill-opacity="1.0">25-09</text>
+<text x="340.00" y="805.00" fill="#111827" font-size="22px" font-family="Segoe UI, Arial, sans-serif" text-anchor="middle" font-weight="600" fill-opacity="1.0">25-10</text>
+<text x="440.00" y="805.00" fill="#111827" font-size="22px" font-family="Segoe UI, Arial, sans-serif" text-anchor="middle" font-weight="600" fill-opacity="1.0">25-11</text>
+<text x="540.00" y="805.00" fill="#111827" font-size="22px" font-family="Segoe UI, Arial, sans-serif" text-anchor="middle" font-weight="600" fill-opacity="1.0">25-12</text>
+<text x="640.00" y="805.00" fill="#111827" font-size="22px" font-family="Segoe UI, Arial, sans-serif" text-anchor="middle" font-weight="600" fill-opacity="1.0">26-01</text>
+<text x="740.00" y="805.00" fill="#111827" font-size="22px" font-family="Segoe UI, Arial, sans-serif" text-anchor="middle" font-weight="600" fill-opacity="1.0">26-02</text>
+<text x="840.00" y="805.00" fill="#111827" font-size="22px" font-family="Segoe UI, Arial, sans-serif" text-anchor="middle" font-weight="600" fill-opacity="1.0">26-03</text>
+<line x1="940.00" y1="120.00" x2="940.00" y2="760.00" stroke="#fef3c7" stroke-width="1.5"/>
+<text x="940.00" y="805.00" fill="#111827" font-size="22px" font-family="Segoe UI, Arial, sans-serif" text-anchor="middle" font-weight="600" fill-opacity="1.0">26-04</text>
+<line x1="1040.00" y1="120.00" x2="1040.00" y2="760.00" stroke="#fef3c7" stroke-width="1.5"/>
+<text x="1040.00" y="805.00" fill="#111827" font-size="22px" font-family="Segoe UI, Arial, sans-serif" text-anchor="middle" font-weight="600" fill-opacity="1.0">26-05</text>
+<line x1="1140.00" y1="120.00" x2="1140.00" y2="760.00" stroke="#fef3c7" stroke-width="1.5"/>
+<text x="1140.00" y="805.00" fill="#111827" font-size="22px" font-family="Segoe UI, Arial, sans-serif" text-anchor="middle" font-weight="600" fill-opacity="1.0">26-06</text>
+<line x1="1240.00" y1="120.00" x2="1240.00" y2="760.00" stroke="#fef3c7" stroke-width="1.5"/>
+<text x="1240.00" y="805.00" fill="#111827" font-size="22px" font-family="Segoe UI, Arial, sans-serif" text-anchor="middle" font-weight="600" fill-opacity="1.0">26-07</text>
+<line x1="1340.00" y1="120.00" x2="1340.00" y2="760.00" stroke="#fef3c7" stroke-width="1.5"/>
+<text x="1340.00" y="805.00" fill="#111827" font-size="22px" font-family="Segoe UI, Arial, sans-serif" text-anchor="middle" font-weight="600" fill-opacity="1.0">26-08</text>
+<line x1="890.00" y1="120.00" x2="890.00" y2="760.00" stroke="#9ca3af" stroke-width="3.0" stroke-dasharray="12 10"/>
+<text x="905.00" y="150.00" fill="#111827" font-size="16px" font-family="Segoe UI, Arial, sans-serif" text-anchor="start" font-weight="600" fill-opacity="0.8">Forecast starts</text>
+<path d="M 140.00 555.33 L 240.00 598.66 L 340.00 598.66 L 440.00 566.43 L 540.00 652.12 L 640.00 647.26 L 740.00 614.86 L 840.00 598.83" fill="none" stroke="#111827" stroke-width="6.0"/>
+<circle cx="140.00" cy="555.33" r="9.00" fill="#111827"/>
+<circle cx="240.00" cy="598.66" r="9.00" fill="#111827"/>
+<circle cx="340.00" cy="598.66" r="9.00" fill="#111827"/>
+<circle cx="440.00" cy="566.43" r="9.00" fill="#111827"/>
+<circle cx="540.00" cy="652.12" r="9.00" fill="#111827"/>
+<circle cx="640.00" cy="647.26" r="9.00" fill="#111827"/>
+<circle cx="740.00" cy="614.86" r="9.00" fill="#111827"/>
+<circle cx="840.00" cy="598.83" r="9.00" fill="#111827"/>
+<line x1="840.00" y1="598.83" x2="940.00" y2="568.78" stroke="#0f766e" stroke-width="2.5" stroke-dasharray="10 8"/>
+<path d="M 940.00 568.78 L 1040.00 560.28 L 1140.00 553.97 L 1240.00 561.25 L 1340.00 588.21" fill="none" stroke="#0f766e" stroke-width="5.5"/>
+<circle cx="940.00" cy="568.78" r="8.50" fill="#0f766e"/>
+<circle cx="1040.00" cy="560.28" r="8.50" fill="#0f766e"/>
+<circle cx="1140.00" cy="553.97" r="8.50" fill="#0f766e"/>
+<circle cx="1240.00" cy="561.25" r="8.50" fill="#0f766e"/>
+<circle cx="1340.00" cy="588.21" r="8.50" fill="#0f766e"/>
+<line x1="840.00" y1="598.83" x2="940.00" y2="578.26" stroke="#2563eb" stroke-width="2.5" stroke-dasharray="10 8"/>
+<path d="M 940.00 578.26 L 1040.00 571.00 L 1140.00 569.10 L 1240.00 572.08 L 1340.00 571.55" fill="none" stroke="#2563eb" stroke-width="5.5"/>
+<circle cx="940.00" cy="578.26" r="8.50" fill="#2563eb"/>
+<circle cx="1040.00" cy="571.00" r="8.50" fill="#2563eb"/>
+<circle cx="1140.00" cy="569.10" r="8.50" fill="#2563eb"/>
+<circle cx="1240.00" cy="572.08" r="8.50" fill="#2563eb"/>
+<circle cx="1340.00" cy="571.55" r="8.50" fill="#2563eb"/>
+<line x1="140.00" y1="555.33" x2="340.00" y2="586.17" stroke="#7c3aed" stroke-width="2.5" stroke-dasharray="10 8"/>
+<path d="M 340.00 586.17 L 440.00 593.65 L 540.00 569.84 L 640.00 639.35 L 740.00 606.41 L 840.00 597.74" fill="none" stroke="#7c3aed" stroke-width="4.5" stroke-dasharray="10 8"/>
+<circle cx="340.00" cy="586.17" r="7.00" fill="#7c3aed"/>
+<circle cx="440.00" cy="593.65" r="7.00" fill="#7c3aed"/>
+<circle cx="540.00" cy="569.84" r="7.00" fill="#7c3aed"/>
+<circle cx="640.00" cy="639.35" r="7.00" fill="#7c3aed"/>
+<circle cx="740.00" cy="606.41" r="7.00" fill="#7c3aed"/>
+<circle cx="840.00" cy="597.74" r="7.00" fill="#7c3aed"/>
+<line x1="840.00" y1="597.74" x2="940.00" y2="593.33" stroke="#7c3aed" stroke-width="2.5" stroke-dasharray="10 8"/>
+<path d="M 940.00 593.33 L 1040.00 573.13 L 1140.00 540.70 L 1240.00 546.90 L 1340.00 542.21" fill="none" stroke="#7c3aed" stroke-width="5.5"/>
+<circle cx="940.00" cy="593.33" r="8.50" fill="#7c3aed"/>
+<circle cx="1040.00" cy="573.13" r="8.50" fill="#7c3aed"/>
+<circle cx="1140.00" cy="540.70" r="8.50" fill="#7c3aed"/>
+<circle cx="1240.00" cy="546.90" r="8.50" fill="#7c3aed"/>
+<circle cx="1340.00" cy="542.21" r="8.50" fill="#7c3aed"/>
+<line x1="140.00" y1="555.33" x2="340.00" y2="507.60" stroke="#dc2626" stroke-width="2.5" stroke-dasharray="10 8"/>
+<path d="M 340.00 507.60 L 440.00 511.66 L 540.00 593.45 L 640.00 627.27 L 740.00 471.34 L 840.00 428.93" fill="none" stroke="#dc2626" stroke-width="4.5" stroke-dasharray="10 8"/>
+<circle cx="340.00" cy="507.60" r="7.00" fill="#dc2626"/>
+<circle cx="440.00" cy="511.66" r="7.00" fill="#dc2626"/>
+<circle cx="540.00" cy="593.45" r="7.00" fill="#dc2626"/>
+<circle cx="640.00" cy="627.27" r="7.00" fill="#dc2626"/>
+<circle cx="740.00" cy="471.34" r="7.00" fill="#dc2626"/>
+<circle cx="840.00" cy="428.93" r="7.00" fill="#dc2626"/>
+<line x1="840.00" y1="428.93" x2="940.00" y2="405.38" stroke="#dc2626" stroke-width="2.5" stroke-dasharray="10 8"/>
+<path d="M 940.00 405.38 L 1040.00 408.11 L 1140.00 403.08 L 1240.00 396.34 L 1340.00 394.07" fill="none" stroke="#dc2626" stroke-width="5.5"/>
+<circle cx="940.00" cy="405.38" r="8.50" fill="#dc2626"/>
+<circle cx="1040.00" cy="408.11" r="8.50" fill="#dc2626"/>
+<circle cx="1140.00" cy="403.08" r="8.50" fill="#dc2626"/>
+<circle cx="1240.00" cy="396.34" r="8.50" fill="#dc2626"/>
+<circle cx="1340.00" cy="394.07" r="8.50" fill="#dc2626"/>
+<line x1="140.00" y1="555.33" x2="340.00" y2="447.95" stroke="#d97706" stroke-width="2.5" stroke-dasharray="10 8"/>
+<path d="M 340.00 447.95 L 440.00 459.53 L 540.00 544.94 L 640.00 570.67 L 740.00 445.83 L 840.00 337.05" fill="none" stroke="#d97706" stroke-width="4.5" stroke-dasharray="10 8"/>
+<circle cx="340.00" cy="447.95" r="7.00" fill="#d97706"/>
+<circle cx="440.00" cy="459.53" r="7.00" fill="#d97706"/>
+<circle cx="540.00" cy="544.94" r="7.00" fill="#d97706"/>
+<circle cx="640.00" cy="570.67" r="7.00" fill="#d97706"/>
+<circle cx="740.00" cy="445.83" r="7.00" fill="#d97706"/>
+<circle cx="840.00" cy="337.05" r="7.00" fill="#d97706"/>
+<line x1="840.00" y1="337.05" x2="940.00" y2="260.88" stroke="#d97706" stroke-width="2.5" stroke-dasharray="10 8"/>
+<path d="M 940.00 260.88 L 1040.00 241.42 L 1140.00 213.11 L 1240.00 225.27 L 1340.00 249.32" fill="none" stroke="#d97706" stroke-width="5.5"/>
+<circle cx="940.00" cy="260.88" r="8.50" fill="#d97706"/>
+<circle cx="1040.00" cy="241.42" r="8.50" fill="#d97706"/>
+<circle cx="1140.00" cy="213.11" r="8.50" fill="#d97706"/>
+<circle cx="1240.00" cy="225.27" r="8.50" fill="#d97706"/>
+<circle cx="1340.00" cy="249.32" r="8.50" fill="#d97706"/>
+<line x1="140.00" y1="555.33" x2="340.00" y2="590.17" stroke="#6b7280" stroke-width="2.5" stroke-dasharray="10 8"/>
+<path d="M 340.00 590.17 L 440.00 631.06 L 540.00 582.47 L 640.00 695.85 L 740.00 631.06 L 840.00 566.27" fill="none" stroke="#6b7280" stroke-width="4.5" stroke-dasharray="10 8"/>
+<circle cx="340.00" cy="590.17" r="7.00" fill="#6b7280"/>
+<circle cx="440.00" cy="631.06" r="7.00" fill="#6b7280"/>
+<circle cx="540.00" cy="582.47" r="7.00" fill="#6b7280"/>
+<circle cx="640.00" cy="695.85" r="7.00" fill="#6b7280"/>
+<circle cx="740.00" cy="631.06" r="7.00" fill="#6b7280"/>
+<circle cx="840.00" cy="566.27" r="7.00" fill="#6b7280"/>
+<line x1="840.00" y1="566.27" x2="940.00" y2="596.61" stroke="#6b7280" stroke-width="2.5" stroke-dasharray="10 8"/>
+<path d="M 940.00 596.61 L 1040.00 598.66 L 1140.00 501.48 L 1240.00 582.47 L 1340.00 555.33" fill="none" stroke="#6b7280" stroke-width="5.5"/>
+<circle cx="940.00" cy="596.61" r="8.50" fill="#6b7280"/>
+<circle cx="1040.00" cy="598.66" r="8.50" fill="#6b7280"/>
+<circle cx="1140.00" cy="501.48" r="8.50" fill="#6b7280"/>
+<circle cx="1240.00" cy="582.47" r="8.50" fill="#6b7280"/>
+<circle cx="1340.00" cy="555.33" r="8.50" fill="#6b7280"/>
+<line x1="155.00" y1="115.00" x2="225.00" y2="115.00" stroke="#111827" stroke-width="8.0"/>
+<text x="245.00" y="125.00" fill="#111827" font-size="32px" font-family="Segoe UI, Arial, sans-serif" text-anchor="start" font-weight="600" fill-opacity="1.0">Actual (in-sample)</text>
+<line x1="855.00" y1="115.00" x2="925.00" y2="115.00" stroke="#0f766e" stroke-width="8.0"/>
+<text x="945.00" y="125.00" fill="#111827" font-size="32px" font-family="Segoe UI, Arial, sans-serif" text-anchor="start" font-weight="600" fill-opacity="1.0">Hybrid Ensemble</text>
+<line x1="155.00" y1="175.00" x2="225.00" y2="175.00" stroke="#2563eb" stroke-width="8.0"/>
+<text x="245.00" y="185.00" fill="#111827" font-size="32px" font-family="Segoe UI, Arial, sans-serif" text-anchor="start" font-weight="600" fill-opacity="1.0">DLinear</text>
+<line x1="855.00" y1="175.00" x2="925.00" y2="175.00" stroke="#7c3aed" stroke-width="8.0"/>
+<text x="945.00" y="185.00" fill="#111827" font-size="32px" font-family="Segoe UI, Arial, sans-serif" text-anchor="start" font-weight="600" fill-opacity="1.0">Linear Regression</text>
+<line x1="155.00" y1="235.00" x2="225.00" y2="235.00" stroke="#dc2626" stroke-width="8.0"/>
+<text x="245.00" y="245.00" fill="#111827" font-size="32px" font-family="Segoe UI, Arial, sans-serif" text-anchor="start" font-weight="600" fill-opacity="1.0">Random Forest</text>
+<line x1="855.00" y1="235.00" x2="925.00" y2="235.00" stroke="#d97706" stroke-width="8.0"/>
+<text x="945.00" y="245.00" fill="#111827" font-size="32px" font-family="Segoe UI, Arial, sans-serif" text-anchor="start" font-weight="600" fill-opacity="1.0">XGBoost</text>
+<line x1="155.00" y1="295.00" x2="225.00" y2="295.00" stroke="#6b7280" stroke-width="8.0"/>
+<text x="245.00" y="305.00" fill="#111827" font-size="32px" font-family="Segoe UI, Arial, sans-serif" text-anchor="start" font-weight="600" fill-opacity="1.0">Seasonal Naive</text>
 </svg>
