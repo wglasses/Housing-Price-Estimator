@@ -1,8 +1,5 @@
 #!/usr/bin/env python3
-"""Generate report SVG figures with in-sample baseline and per-city forecasts.
-
-This script is stdlib-only and reads local project data.
-"""
+"""Generate report SVG figures with extra-large legibility in a 4:3 aspect ratio."""
 
 from __future__ import annotations
 
@@ -121,11 +118,11 @@ def slugify_city(city_label: str) -> str:
     return "".join(ch for ch in text if ch.isalnum() or ch == "_")
 
 
-def svg_text(x: float, y: float, text: str, size: int = 12, anchor: str = "middle", weight: str = "400") -> str:
+def svg_text(x: float, y: float, text: str, size: int = 12, anchor: str = "middle", weight: str = "400", opacity: float = 1.0) -> str:
     safe = html.escape(text)
     return (
-        f'<text x="{x:.2f}" y="{y:.2f}" fill="#111827" font-size="{size}" '
-        f'font-family="Segoe UI, Arial, sans-serif" text-anchor="{anchor}" font-weight="{weight}">{safe}</text>'
+        f'<text x="{x:.2f}" y="{y:.2f}" fill="#111827" font-size="{size}px" '
+        f'font-family="Segoe UI, Arial, sans-serif" text-anchor="{anchor}" font-weight="{weight}" fill-opacity="{opacity}">{safe}</text>'
     )
 
 
@@ -279,11 +276,11 @@ def draw_city_chart(
         max_y = min_y + 1.0
 
     width = 1400
-    height = 820
-    left = 90
-    right = 40
-    top = 90
-    bottom = 120
+    height = 900
+    left = 140
+    right = 60
+    top = 120
+    bottom = 140
     plot_w = width - left - right
     plot_h = height - top - bottom
 
@@ -298,32 +295,29 @@ def draw_city_chart(
     parts: list[str] = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">',
         '<rect width="100%" height="100%" fill="#ffffff"/>',
-        svg_text(width / 2, 36, f"{city_label}: in-sample baseline + forecast paths", 24, weight="700"),
-        svg_text(width / 2, 62, "Actuals + in-sample test predictions + future forecasts", 13),
-        svg_line(left, top, left, top + plot_h, stroke="#111827", width=1.4),
-        svg_line(left, top + plot_h, left + plot_w, top + plot_h, stroke="#111827", width=1.4),
+        svg_text(width / 2, 50, f"{city_label}: in-sample baseline + forecast paths", 42, weight="700"),
+        svg_line(left, top, left, top + plot_h, stroke="#111827", width=3.0),
+        svg_line(left, top + plot_h, left + plot_w, top + plot_h, stroke="#111827", width=3.0),
     ]
 
     for value in axis_labels(min_y, max_y, 6):
         y = y_pos(value)
-        parts.append(svg_line(left, y, left + plot_w, y, stroke="#e5e7eb", width=1.0))
-        parts.append(svg_text(left - 10, y + 4, money(value), 11, anchor="end"))
+        parts.append(svg_line(left, y, left + plot_w, y, stroke="#e5e7eb", width=1.5))
+        parts.append(svg_text(left - 20, y + 8, money(value), 20, anchor="end"))
 
     month_to_idx = {month: i for i, month in enumerate(all_months)}
     for month, idx in month_to_idx.items():
         x = x_pos(idx)
         is_forecast = month in FORECAST_MONTHS
         if is_forecast:
-            parts.append(svg_line(x, top, x, top + plot_h, stroke="#fef3c7", width=1.0))
-        label = month[2:]  # YY-MM
-        # Only show every other label for in-sample months, show all forecast labels
-        if idx % 2 == 0 or month in FORECAST_MONTHS:
-            parts.append(svg_text(x, top + plot_h + 28, label, 10))
+            parts.append(svg_line(x, top, x, top + plot_h, stroke="#fef3c7", width=1.5))
+        label = month[2:]
+        parts.append(svg_text(x, top + plot_h + 45, label, 22, weight="600"))
 
     if in_sample_months and FORECAST_MONTHS:
         split_x = x_pos(len(in_sample_months) - 0.5)
-        parts.append(svg_line(split_x, top, split_x, top + plot_h, stroke="#9ca3af", width=1.2, dash="6 5"))
-        parts.append(svg_text(split_x + 8, top + 18, "Forecast starts", 10, anchor="start"))
+        parts.append(svg_line(split_x, top, split_x, top + plot_h, stroke="#9ca3af", width=3.0, dash="12 10"))
+        parts.append(svg_text(split_x + 15, top + 30, "Forecast starts", 16, anchor="start", weight="600", opacity=0.8))
 
     actual_points: list[tuple[float, float]] = []
     for month in in_sample_months:
@@ -337,12 +331,13 @@ def draw_city_chart(
             [f"M {actual_points[0][0]:.2f} {actual_points[0][1]:.2f}"]
             + [f"L {pt[0]:.2f} {pt[1]:.2f}" for pt in actual_points[1:]]
         )
-        parts.append(f'<path d="{path}" fill="none" stroke="{MODEL_COLORS["Actual (in-sample)"]}" stroke-width="2.8"/>')
+        parts.append(f'<path d="{path}" fill="none" stroke="{MODEL_COLORS["Actual (in-sample)"]}" stroke-width="6.0"/>')
     for x, y in actual_points:
-        parts.append(svg_circle(x, y, 4.2, MODEL_COLORS["Actual (in-sample)"]))
+        parts.append(svg_circle(x, y, 9.0, MODEL_COLORS["Actual (in-sample)"]))
 
     last_actual_value = city_actuals.get(in_sample_months[-1]) if in_sample_months else None
     first_forecast_month = FORECAST_MONTHS[0]
+
     for model_name, values in model_forecasts.items():
         color = MODEL_COLORS.get(model_name, "#374151")
 
@@ -354,12 +349,10 @@ def draw_city_chart(
             in_sample_points.append((x_pos(month_to_idx[month]), y_pos(by_month[month])))
 
         if in_sample_points:
-            # Connect from the actual data point at the FIRST in-sample month (index 0)
             first_in_sample_month = in_sample_months[0]
             first_actual_value = city_actuals.get(first_in_sample_month)
-            
+
             if first_actual_value is not None:
-                # Draw line from first actual data point to first prediction point
                 parts.append(
                     svg_line(
                         x_pos(month_to_idx[first_in_sample_month]),
@@ -367,66 +360,76 @@ def draw_city_chart(
                         in_sample_points[0][0],
                         in_sample_points[0][1],
                         stroke=color,
-                        width=1.0,
-                        dash="6 4"
+                        width=2.5,
+                        dash="10 8",
                     )
                 )
-            
-            # Draw the in-sample prediction line
+
             if len(in_sample_points) >= 2:
                 test_path = " ".join(
                     [f"M {in_sample_points[0][0]:.2f} {in_sample_points[0][1]:.2f}"]
                     + [f"L {pt[0]:.2f} {pt[1]:.2f}" for pt in in_sample_points[1:]]
                 )
                 parts.append(
-                    f'<path d="{test_path}" fill="none" stroke="{color}" stroke-width="1.8" stroke-dasharray="6 4"/>'
+                    f'<path d="{test_path}" fill="none" stroke="{color}" stroke-width="4.5" stroke-dasharray="10 8"/>'
                 )
-            elif len(in_sample_points) == 1:
-                # Single prediction point - show just the point
-                pass
-            
+
             for x, y in in_sample_points:
-                parts.append(svg_circle(x, y, 2.6, color))
+                parts.append(svg_circle(x, y, 7.0, color))
 
         f_points = []
         for idx, month in enumerate(FORECAST_MONTHS):
             value = values[idx]
             f_points.append((x_pos(month_to_idx[month]), y_pos(value)))
 
-        # Connect from last in-sample prediction point to first forecast point
         if in_sample_points:
             last_pred_point = in_sample_points[-1]
             parts.append(
-                svg_line(last_pred_point[0], last_pred_point[1], f_points[0][0], f_points[0][1], stroke=color, width=1.0, dash="4 4")
+                svg_line(
+                    last_pred_point[0],
+                    last_pred_point[1],
+                    f_points[0][0],
+                    f_points[0][1],
+                    stroke=color,
+                    width=2.5,
+                    dash="10 8",
+                )
             )
         elif last_actual_value is not None:
-            # Fallback: if no in-sample predictions exist, connect from actual data
             start_x = x_pos(month_to_idx[first_forecast_month])
             last_actual_x = x_pos(month_to_idx[in_sample_months[-1]])
             parts.append(
-                svg_line(last_actual_x, y_pos(last_actual_value), start_x, y_pos(values[0]), stroke=color, width=1.0, dash="4 4")
+                svg_line(
+                    last_actual_x,
+                    y_pos(last_actual_value),
+                    start_x,
+                    y_pos(values[0]),
+                    stroke=color,
+                    width=2.5,
+                    dash="10 8",
+                )
             )
 
         path = " ".join(
             [f"M {f_points[0][0]:.2f} {f_points[0][1]:.2f}"]
             + [f"L {pt[0]:.2f} {pt[1]:.2f}" for pt in f_points[1:]]
         )
-        parts.append(f'<path d="{path}" fill="none" stroke="{color}" stroke-width="2.2"/>')
+        parts.append(f'<path d="{path}" fill="none" stroke="{color}" stroke-width="5.5"/>')
         for x, y in f_points:
-            parts.append(svg_circle(x, y, 3.4, color))
+            parts.append(svg_circle(x, y, 8.5, color))
 
     legend_items = ["Actual (in-sample)"] + list(model_forecasts.keys())
-    legend_x = left + 8
-    legend_y = 72
-    for i, item in enumerate(legend_items):
-        row = i // 4
-        col = i % 4
-        x = legend_x + col * 300
-        y = legend_y + row * 22
-        parts.append(svg_line(x, y, x + 20, y, stroke=MODEL_COLORS[item], width=2.6))
-        parts.append(svg_text(x + 28, y + 4, item, 11, anchor="start"))
+    legend_x = left + 15
+    legend_y = 115
 
-    parts.append(svg_text(width / 2, height - 20, "Solid lines: future forecast. Dashed lines: in-sample one-step test predictions.", 12))
+    for i, item in enumerate(legend_items):
+        row = i // 2
+        col = i % 2
+        x = legend_x + col * 700
+        y = legend_y + row * 60
+        parts.append(svg_line(x, y, x + 70, y, stroke=MODEL_COLORS[item], width=8.0))
+        parts.append(svg_text(x + 90, y + 10, item, 32, anchor="start", weight="600"))
+
     parts.append("</svg>")
 
     output_path = OUTPUT_DIR / f"city_forecast_path_{slugify_city(city_label)}.svg"
@@ -445,7 +448,14 @@ def main() -> None:
 
     outputs: list[Path] = []
     for city_label, model_forecasts in CITY_MODELS.items():
-        outputs.append(draw_city_chart(city_label, model_forecasts, actual_map, in_sample_preds.get(city_label, {})))
+        outputs.append(
+            draw_city_chart(
+                city_label,
+                model_forecasts,
+                actual_map,
+                in_sample_preds.get(city_label, {}),
+            )
+        )
 
     for output in outputs:
         print(f"- {output.relative_to(ROOT_DIR)}")
