@@ -5,6 +5,7 @@ An interactive U.S. housing-market visualization and prediction tool. The projec
 We've left in previous prediction data generated as sample prediction data. Will be shown on the website as already made existing predictions for the cities and months they were previously made for.
 
 ## Website features
+
 - Interactive U.S. state, county and city overlays.
 - Month timeline for navigating historical, current and predicted months.
 - Price history modal for charting median sale price over time.
