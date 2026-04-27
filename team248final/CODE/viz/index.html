@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>D3 U.S. Map with County and City Drilldown</title>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="error-banner" class="error-banner" role="alert"></div>
+
+  <div class="page">
+    <center><h1>U.S. housing-market Pricing Estimator</h1></center>
+
+    <div class="layout">
+      <aside class="rail rail-left" aria-live="polite">
+        <section class="card panel-card city-list-panel">
+          <div class="panel-head compact-head city-list-head">
+            <div id="cityListMeta" class="small"></div>
+            <div class="city-list-head-row">
+              <h2>Cities</h2>
+              <select id="citySortSelect" class="city-sort-select" aria-label="Sort cities">
+                <option value="price_desc" selected>Price high to low</option>
+                <option value="price_asc">Price low to high</option>
+                <option value="alpha_asc">Alphabetical (A-Z)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="info city-list-wrap">
+            <div id="cityList" class="city-list"></div>
+            <div id="cityEmpty" class="small">No state selected yet.</div>
+          </div>
+        </section>
+      </aside>
+
+      <main class="center-column">
+        
+
+        <section class="card map-card" aria-labelledby="map-title">
+          <div class="toolbar">
+            <div class="toolbar-copy">
+              <div id="map-title" class="toolbar-title">United States</div>
+              <div id="toolbar-note" class="toolbar-note">Click a state. Color = YoY.</div>
+            </div>
+            <div class="toolbar-actions redfin-fetch-actions">
+              <div class="redfin-fetch-buttons">
+                <button id="fetchRedfinBtn" class="redfin-fetch-btn" type="button" hidden>Fetch latest Redfin data</button>
+                <button id="cancelRedfinFetchBtn" class="redfin-cancel-btn" type="button" hidden>Cancel</button>
+              </div>
+              <div id="redfinFetchStatus" class="redfin-fetch-status">Checking Redfin data freshness…</div>
+              <div id="redfinFetchProgress" class="redfin-fetch-progress" hidden>
+                <div id="redfinFetchProgressBar" class="redfin-fetch-progress-bar"></div>
+              </div>
+            </div>
+          </div>
+
+          <div id="map-wrap">
+            <div class="map-yoy-legend" role="note" aria-label="Year-over-year color guide">
+              <div class="map-yoy-legend-bar"></div>
+              <div class="map-yoy-legend-labels">
+                <span>−10%</span>
+                <span>0%</span>
+                <span>+10%</span>
+              </div>
+            </div>
+
+            <div id="mapTip" class="map-tip" role="note">
+              <div class="map-tip-copy">Tip: hold <strong>Ctrl</strong> and scroll to zoom further, then drag to pan.</div>
+              <button id="mapTipClose" class="map-tip-close" type="button" aria-label="Dismiss zoom tip">×</button>
+            </div>
+            <button id="resetBtn" class="floating-reset" type="button" hidden>Reset view</button>
+
+            <svg id="map" viewBox="0 0 975 610" aria-label="Map of the United States"></svg>
+            <div id="status" class="status loading">Loading map and housing data…</div>
+          </div>
+        </section>
+
+        <section class="card controls-card" aria-labelledby="controls-title">
+          <div class="controls-panel-head controls-timeline-header">
+            <div id="controls-title" class="toolbar-title">Month timeline</div>
+            <button type="button" id="resetMonthBtn" class="timeline-reset-btn" title="Reset to the latest month with Redfin data" disabled>Reset</button>
+          </div>
+
+          <div class="controls detached-controls">
+            <div class="control-block timeline-block timeline-block-full">
+              <div class="timeline-head">
+                <div id="period-readout" class="period-readout">—</div>
+              </div>
+              <input type="range" id="period-slider" min="0" max="0" value="0" aria-label="Month timeline" />
+              <div class="timeline-bounds" aria-hidden="true">
+                <span id="period-start-label">—</span>
+                <span id="period-end-label">—</span>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <aside class="rail rail-right">
+        <section class="card panel-card detail-panel">
+          <div class="panel-head compact-head panel-head-inline">
+            <h2>Selected city</h2>
+            <div class="detail-panel-actions">
+              <button id="openPriceHistoryBtn" class="price-history-open-btn" type="button" disabled>Price history</button>
+              <button id="openPredictionModalBtn" class="prediction-open-btn" type="button" disabled>Predictions</button>
+            </div>
+          </div>
+
+          <div class="info city-detail-wrap">
+            <div id="cityDetailEmpty" class="small">No city selected yet.</div>
+
+            <div id="cityDetailSelected" class="city-detail-selected" hidden>
+              <div class="city-summary">
+                <div class="value" id="cityName">—</div>
+                <div id="citySummaryMeta" class="small city-summary-meta" hidden></div>
+              </div>
+
+              <div id="cityDetailGrid" class="detail-stack"></div>
+            </div>
+          </div>
+        </section>
+      </aside>
+    </div>
+  </div>
+
+  <div class="support-elements" hidden>
+    <div id="panelTitle"></div>
+    <div id="panelSub"></div>
+    <div id="stateName"></div>
+    <div id="countyCount"></div>
+    <div id="countyName"></div>
+    <div id="countyFips"></div>
+    <div id="currentMonth"></div>
+    <div id="errorBox"></div>
+  </div>
+
+  <div id="predictionModal" class="modal-backdrop" hidden>
+    <div class="card modal-panel" role="dialog" aria-modal="true" aria-labelledby="predictionModalTitle">
+      <div class="modal-head">
+        <div class="panel-head compact-head">
+          <h2 id="predictionModalTitle">Manage predictions</h2>
+        </div>
+        <button id="closePredictionModalBtn" class="modal-close-btn" type="button" aria-label="Close prediction modal">×</button>
+      </div>
+
+      <div class="info city-prediction-wrap">
+        <div id="cityPredictionEmpty" class="small">Select a city to generate predictions for any of the next 12 months.</div>
+
+        <div id="cityPredictionSelected" class="prediction-modal-grid" hidden>
+          <section class="prediction-create-pane" aria-label="Create prediction">
+            <div class="prediction-pane-title">Create prediction</div>
+
+            <div class="prediction-create-scroll">
+              <div class="prediction-top-grid">
+                <div class="prediction-field-picker prediction-month-picker">
+                  <label class="prediction-field-label">Prediction months <span class="field-help-icon" tabindex="0" aria-label="Prediction months help" data-help="Pick the forecast month or months to create predictions for. Closed view shows only your selected months; open it to see saved-model counts for each month.">?</span></label>
+                  <div id="predictionMonthOptions" class="prediction-month-options" aria-label="Prediction months"></div>
+                  <div class="small prediction-month-help">Choose one or more prediction months to include in this prediction run.</div>
+                </div>
+
+                <div class="prediction-field-picker prediction-priority-picker">
+                  <label for="predictionDisplayModelSelect" class="prediction-field-label">Model displayed on map <span class="field-help-icon" tabindex="0" aria-label="Model displayed on map help" data-help="Controls which saved model drives the map color, city dot data, and selected-city prediction details. For multiple months, it is editable only when all selected months currently share the same displayed model.">?</span></label>
+                  <select id="predictionDisplayModelSelect" aria-label="Model displayed on map" disabled>
+                    <option value="">Select prediction models first</option>
+                  </select>
+                  <div class="small prediction-model-help">This model is used for city dots, county/state coloring, and selected-city details when several models have predictions for the same month.</div>
+                </div>
+              </div>
+
+              <div class="prediction-field-picker prediction-model-picker">
+                <label class="prediction-field-label">Prediction models <span class="field-help-icon" tabindex="0" aria-label="Prediction models help" data-help="Choose one or more models to generate. Existing city/month/model predictions are skipped automatically, and a model is disabled only when every selected month already has that model.">?</span></label>
+                <div id="predictionModelOptions" class="prediction-model-options" aria-label="Prediction models">
+                  <div class="small">Loading models…</div>
+                </div>
+                <div class="small prediction-model-help">Choose one or more prediction models to include in this prediction run.</div>
+              </div>
+
+              <div id="cityPredictionStatus" class="prediction-status">No prediction saved yet.</div>
+            </div>
+
+            <div class="prediction-actions">
+              <div class="prediction-action-buttons">
+                <button id="predictBtn" type="button">Generate predictions</button>
+                <button id="cancelPredictionBtn" type="button" hidden>Cancel</button>
+                <button id="removePredictionBtn" type="button" hidden>Remove selected predictions</button>
+              </div>
+              <div id="predictionValidation" class="prediction-validation" role="alert" aria-live="polite" hidden></div>
+            </div>
+          </section>
+
+          <section class="prediction-list-pane" aria-labelledby="predictionListTitle">
+            <div class="prediction-list-head">
+              <div>
+                <h3 id="predictionListTitle">Predictions made</h3>
+                <div id="cityPredictionTargetMonth" class="prediction-range-chip">—</div>
+              </div>
+            </div>
+
+            <div id="cityPredictionListEmpty" class="small prediction-list-empty">No saved predictions yet.</div>
+            <div id="cityPredictionMonthList" class="prediction-month-list" hidden></div>
+          </section>
+
+          <div id="cityPredictionResult" class="prediction-hidden-summary" hidden>
+            <span id="cityPredictionModel">—</span>
+            <span id="cityPredictionValue">—</span>
+            <span id="cityPredictionYoy">—</span>
+            <span id="cityPredictionGenerated">—</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="priceHistoryModal" class="modal-backdrop modal-backdrop--drawer-right" hidden>
+    <div
+      class="card modal-panel modal-panel--drawer"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="priceHistoryModalTitle"
+    >
+      <div class="modal-head">
+        <div class="panel-head compact-head">
+          <h2 id="priceHistoryModalTitle">Median sale price</h2>
+          <p id="priceHistorySub" class="price-history-sub small">Select a state or city to see median sale price over time from Redfin.</p>
+        </div>
+        <button id="closePriceHistoryModalBtn" class="modal-close-btn" type="button" aria-label="Close price history">×</button>
+      </div>
+      <div class="price-history-toolbar">
+        <label class="price-history-range-label" for="priceHistoryYears">Show last</label>
+        <select id="priceHistoryYears" class="price-history-years-select" aria-label="Years of history to show">
+          <option value="5" selected>5 years</option>
+        </select>
+      </div>
+      <div id="priceHistoryChart" class="price-history-chart" aria-live="polite"></div>
+      <p id="priceHistoryEmpty" class="small price-history-empty" hidden>No historical prices in this range for this selection.</p>
+    </div>
+  </div>
+
+  <div id="tooltip" class="tooltip"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

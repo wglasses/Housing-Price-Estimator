@@ -1,0 +1,85 @@
+city,state_code,property_type,prediction_date,predicted_median_sale_price,predicted_median_sale_price_yoy,model_name,is_prediction,source_last_period,generated_at
+Anchorage,AK,Single Family Residential,2026-04-01,492647.31,0.094772,hybrid_ensemble,True,2026-03-01,2026-04-26 18:26:58 UTC
+Anchorage,AK,Single Family Residential,2026-04-01,491923.22,0.093163,dlinear,True,2026-03-01,2026-04-26 18:27:07 UTC
+Anchorage,AK,Single Family Residential,2026-04-01,510117.31,0.133594,linear_regression,True,2026-03-01,2026-04-26 18:27:12 UTC
+Anchorage,AK,Single Family Residential,2026-04-01,450000.0,0.0,seasonal_naive,True,2026-03-01,2026-04-26 18:27:17 UTC
+Auburn,AL,Single Family Residential,2026-03-01,463850.75,,dlinear,True,2026-02-01,2026-04-10 04:22:59 UTC
+Dothan,AL,Single Family Residential,2026-03-01,247468.12,,hybrid_ensemble,True,2026-02-01,2026-04-24 01:59:03 UTC
+Dothan,AL,Single Family Residential,2026-05-01,246263.89,,hybrid_ensemble,True,2026-02-01,2026-04-24 01:59:03 UTC
+Dothan,AL,Single Family Residential,2026-07-01,247886.85,,hybrid_ensemble,True,2026-02-01,2026-04-24 01:59:03 UTC
+Florence,AL,Single Family Residential,2026-03-01,242706.48,,hybrid_ensemble,True,2026-02-01,2026-04-24 00:21:21 UTC
+Hoover,AL,Single Family Residential,2026-03-01,490329.78,,dlinear,True,2026-02-01,2026-04-10 04:00:12 UTC
+Mobile,AL,Single Family Residential,2026-03-01,213000.0,,seasonal_naive,True,2026-02-01,2026-04-24 01:20:56 UTC
+Mobile,AL,Single Family Residential,2026-04-01,249950.0,,seasonal_naive,True,2026-02-01,2026-04-24 01:20:56 UTC
+Mobile,AL,Single Family Residential,2026-05-01,215000.0,,seasonal_naive,True,2026-02-01,2026-04-24 01:20:56 UTC
+Mobile,AL,Single Family Residential,2026-06-01,218000.0,,seasonal_naive,True,2026-02-01,2026-04-24 01:20:56 UTC
+Mobile,AL,Single Family Residential,2026-07-01,223000.0,,seasonal_naive,True,2026-02-01,2026-04-24 01:20:56 UTC
+Mobile,AL,Single Family Residential,2026-08-01,232500.0,,seasonal_naive,True,2026-02-01,2026-04-24 01:20:56 UTC
+Montgomery,AL,Single Family Residential,2026-03-01,196079.89,,dlinear,True,2026-02-01,2026-04-10 03:58:43 UTC
+Tuscaloosa,AL,Single Family Residential,2026-03-01,337179.09,,dlinear,True,2026-02-01,2026-04-10 23:16:12 UTC
+San Francisco,CA,Single Family Residential,2026-04-01,1864791.84,0.096356,hybrid_ensemble,True,2026-03-01,2026-04-26 18:14:18 UTC
+San Francisco,CA,Single Family Residential,2026-04-01,1759029.25,0.034176,dlinear,True,2026-03-01,2026-04-26 18:14:41 UTC
+San Francisco,CA,Single Family Residential,2026-04-01,1909229.64,0.122482,linear_regression,True,2026-03-01,2026-04-26 18:14:46 UTC
+San Francisco,CA,Single Family Residential,2026-04-01,1700900.0,0.0,seasonal_naive,True,2026-03-01,2026-04-26 18:14:51 UTC
+San Francisco,CA,Single Family Residential,2026-05-01,1845247.42,0.054427,hybrid_ensemble,True,2026-03-01,2026-04-26 18:14:18 UTC
+San Francisco,CA,Single Family Residential,2026-05-01,1724817.12,-0.01439,dlinear,True,2026-03-01,2026-04-26 18:14:41 UTC
+San Francisco,CA,Single Family Residential,2026-05-01,1831562.35,0.046607,linear_regression,True,2026-03-01,2026-04-26 18:14:46 UTC
+San Francisco,CA,Single Family Residential,2026-05-01,1750000.0,0.0,seasonal_naive,True,2026-03-01,2026-04-26 18:14:51 UTC
+San Francisco,CA,Single Family Residential,2026-06-01,1758425.66,0.0641,hybrid_ensemble,True,2026-03-01,2026-04-26 18:14:18 UTC
+San Francisco,CA,Single Family Residential,2026-06-01,1689815.0,0.022581,dlinear,True,2026-03-01,2026-04-26 18:14:41 UTC
+San Francisco,CA,Single Family Residential,2026-06-01,1683381.18,0.018688,linear_regression,True,2026-03-01,2026-04-26 18:14:46 UTC
+San Francisco,CA,Single Family Residential,2026-06-01,1652500.0,0.0,seasonal_naive,True,2026-03-01,2026-04-26 18:14:51 UTC
+San Francisco,CA,Single Family Residential,2026-07-01,1655764.21,0.071692,hybrid_ensemble,True,2026-03-01,2026-04-26 18:14:18 UTC
+San Francisco,CA,Single Family Residential,2026-07-01,1708683.38,0.105944,dlinear,True,2026-03-01,2026-04-26 18:14:41 UTC
+San Francisco,CA,Single Family Residential,2026-07-01,1663744.37,0.076857,linear_regression,True,2026-03-01,2026-04-26 18:14:46 UTC
+San Francisco,CA,Single Family Residential,2026-07-01,1545000.0,0.0,seasonal_naive,True,2026-03-01,2026-04-26 18:14:51 UTC
+Delray Beach,FL,Single Family Residential,2026-04-01,982903.15,,hybrid_ensemble,True,2026-03-01,2026-04-26 11:13:42 UTC
+Delray Beach,FL,Single Family Residential,2026-05-01,1062900.41,,hybrid_ensemble,True,2026-03-01,2026-04-26 11:13:42 UTC
+Delray Beach,FL,Single Family Residential,2026-06-01,1058354.09,,hybrid_ensemble,True,2026-03-01,2026-04-26 11:13:42 UTC
+Delray Beach,FL,Single Family Residential,2026-07-01,835988.46,,hybrid_ensemble,True,2026-03-01,2026-04-26 11:13:42 UTC
+Delray Beach,FL,Single Family Residential,2026-08-01,835051.98,,hybrid_ensemble,True,2026-03-01,2026-04-26 11:13:42 UTC
+Delray Beach,FL,Single Family Residential,2026-09-01,995370.58,,hybrid_ensemble,True,2026-03-01,2026-04-26 11:13:42 UTC
+Delray Beach,FL,Single Family Residential,2026-10-01,1061899.37,,hybrid_ensemble,True,2026-03-01,2026-04-26 11:13:42 UTC
+Delray Beach,FL,Single Family Residential,2026-11-01,905798.13,,hybrid_ensemble,True,2026-03-01,2026-04-26 11:13:42 UTC
+Delray Beach,FL,Single Family Residential,2026-12-01,898295.94,,hybrid_ensemble,True,2026-03-01,2026-04-26 11:13:42 UTC
+Delray Beach,FL,Single Family Residential,2027-01-01,958452.63,,hybrid_ensemble,True,2026-03-01,2026-04-26 11:13:42 UTC
+Delray Beach,FL,Single Family Residential,2027-02-01,1017159.17,,hybrid_ensemble,True,2026-03-01,2026-04-26 11:13:42 UTC
+Delray Beach,FL,Single Family Residential,2027-03-01,908201.84,,hybrid_ensemble,True,2026-03-01,2026-04-26 11:13:42 UTC
+Miami Beach,FL,Single Family Residential,2026-03-01,3590642.5,,DLinear,True,2026-02-01,2026-04-05 04:49:26 UTC
+Albany,GA,Single Family Residential,2026-04-01,125111.01,0.035743,hybrid_ensemble,True,2026-03-01,2026-04-26 20:25:16 UTC
+Alpharetta,GA,Single Family Residential,2026-04-01,889619.66,0.043603,hybrid_ensemble,True,2026-03-01,2026-04-26 20:59:01 UTC
+Atlanta,GA,Single Family Residential,2026-03-01,474379.91,,dlinear,True,2026-02-01,2026-04-09 23:57:38 UTC
+Atlanta,GA,Single Family Residential,2026-04-01,526567.47,-0.038233,hybrid_ensemble,True,2026-03-01,2026-04-26 20:35:34 UTC
+Atlanta,GA,Single Family Residential,2026-04-01,555948.54,0.015431,linear_regression,True,2026-03-01,2026-04-26 21:03:36 UTC
+Atlanta,GA,Single Family Residential,2026-04-01,547500.0,0.0,seasonal_naive,True,2026-03-01,2026-04-26 21:03:43 UTC
+Brookhaven,GA,Single Family Residential,2026-04-01,942764.46,0.065271,hybrid_ensemble,True,2026-03-01,2026-04-26 20:36:16 UTC
+Dunwoody,GA,Single Family Residential,2026-04-01,741224.35,0.022378,hybrid_ensemble,True,2026-03-01,2026-04-26 20:56:55 UTC
+Johns Creek,GA,Single Family Residential,2026-04-01,756577.15,0.0886,hybrid_ensemble,True,2026-03-01,2026-04-26 21:01:01 UTC
+Macon,GA,Single Family Residential,2026-04-01,140329.78,0.187223,hybrid_ensemble,True,2026-03-01,2026-04-26 20:27:40 UTC
+Marietta,GA,Single Family Residential,2026-04-01,562634.23,-0.01809,hybrid_ensemble,True,2026-03-01,2026-04-26 20:37:53 UTC
+Roswell,GA,Single Family Residential,2026-04-01,776891.96,-0.109579,hybrid_ensemble,True,2026-03-01,2026-04-26 20:58:06 UTC
+Sandy Springs,GA,Single Family Residential,2026-04-01,1053027.41,0.025343,hybrid_ensemble,True,2026-03-01,2026-04-26 20:50:14 UTC
+Savannah,GA,Single Family Residential,2026-04-01,333930.36,-0.003193,hybrid_ensemble,True,2026-03-01,2026-04-26 20:26:00 UTC
+Smyrna,GA,Single Family Residential,2026-04-01,597004.75,0.047377,hybrid_ensemble,True,2026-03-01,2026-04-26 20:37:17 UTC
+Valdosta,GA,Single Family Residential,2026-04-01,211552.89,-0.020588,hybrid_ensemble,True,2026-03-01,2026-04-26 20:24:40 UTC
+Warner Robins,GA,Single Family Residential,2026-04-01,247596.09,0.072309,hybrid_ensemble,True,2026-03-01,2026-04-26 20:26:55 UTC
+Biloxi,MS,Single Family Residential,2026-03-01,273813.78,,DLinear,True,2026-02-01,2026-04-05 04:47:10 UTC
+(Statewide),NM,Single Family Residential,2026-04-01,388496.16,-0.166809,hybrid_ensemble,True,2026-03-01,2026-04-26 19:10:25 UTC
+(Statewide),NM,Single Family Residential,2026-04-01,451272.03,-0.032176,dlinear,True,2026-03-01,2026-04-26 19:10:33 UTC
+(Statewide),NM,Single Family Residential,2026-04-01,398777.3,-0.144759,linear_regression,True,2026-03-01,2026-04-26 19:10:37 UTC
+Las Cruces,NM,Single Family Residential,2026-03-01,318083.53,,DLinear,True,2026-02-01,2026-04-06 02:13:32 UTC
+New York,NY,Single Family Residential,2026-03-01,822056.56,,DLinear,True,2026-02-01,2026-04-05 04:46:02 UTC
+(Statewide),TX,Single Family Residential,2026-04-01,340789.27,0.006763,linear_regression,True,2026-03-01,2026-04-26 19:14:04 UTC
+(Statewide),TX,Single Family Residential,2026-04-01,338500.0,0.0,seasonal_naive,True,2026-03-01,2026-04-26 19:15:25 UTC
+(Statewide),TX,Single Family Residential,2026-05-01,339976.68,0.013343,linear_regression,True,2026-03-01,2026-04-26 19:14:04 UTC
+(Statewide),TX,Single Family Residential,2026-05-01,335500.0,0.0,seasonal_naive,True,2026-03-01,2026-04-26 19:15:25 UTC
+Abilene,TX,Single Family Residential,2026-03-01,244992.14,,DLinear,True,2026-02-01,2026-04-05 04:48:43 UTC
+Austin,TX,Single Family Residential,2026-03-01,585947.79,,random_forest,True,2026-02-01,2026-04-24 02:31:02 UTC
+Austin,TX,Single Family Residential,2026-04-01,585447.12,,dlinear,True,2026-03-01,2026-04-26 09:58:13 UTC
+Austin,TX,Single Family Residential,2026-05-01,587838.62,,dlinear,True,2026-03-01,2026-04-26 09:58:13 UTC
+Austin,TX,Single Family Residential,2026-06-01,588580.75,,dlinear,True,2026-03-01,2026-04-26 09:58:13 UTC
+Austin,TX,Single Family Residential,2026-07-01,587558.06,,dlinear,True,2026-03-01,2026-04-26 09:58:13 UTC
+Austin,TX,Single Family Residential,2026-08-01,583733.31,,dlinear,True,2026-03-01,2026-04-26 09:58:13 UTC
+Cedar Park,TX,Single Family Residential,2026-03-01,510998.18,,random_forest,True,2026-02-01,2026-04-11 06:15:07 UTC
+San Angelo,TX,Single Family Residential,2026-03-01,264377.16,,DLinear,True,2026-02-01,2026-04-05 04:41:32 UTC
+Cheyenne,WY,Single Family Residential,2026-03-01,389519.19,,DLinear,True,2026-02-01,2026-04-05 05:13:23 UTC
